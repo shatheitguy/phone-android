@@ -167,7 +167,7 @@ fun AppLockGate(content: @Composable () -> Unit) {
             Spacer(Modifier.height(24.dp))
             Text(
                 "Unlock", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(CircleShape).background(Color(0xFF0A84FF))
+                modifier = Modifier.clip(CircleShape).background(com.photos.phone.ui.systemAccent())
                     .clickable { act?.let { AppLock.unlock(it) } }
                     .padding(horizontal = 36.dp, vertical = 12.dp),
             )

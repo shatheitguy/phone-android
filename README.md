@@ -5,7 +5,7 @@
 # Phone for Android
 
 **Phone. Now on Android.**<br>
-Favorites, Recents, Contacts, Keypad and Voicemail, a full-screen call screen over the lock screen, and blocked numbers — with the calm, familiar feel of the iPhone Phone app. Set it as your default phone app and every call runs through it.
+Calls, Contacts, Keypad and Search in the iOS 27 layout, a full-screen call screen over the lock screen, and blocked numbers — with the calm, familiar feel of the iPhone Phone app. Set it as your default phone app and every call runs through it.
 
 [![Latest release](https://img.shields.io/github/v/release/shatheitguy/phone-android?style=for-the-badge&label=Download&color=ff5e7e)](https://github.com/shatheitguy/phone-android/releases/latest)
 [![Website](https://img.shields.io/badge/Website-visit-8a5cff?style=for-the-badge)](https://shatheitguy.github.io/phone-android/)
@@ -38,18 +38,22 @@ _Phone is your real phone app, not a shortcut to another one._
 ### 🎛️ The in-call screen
 _Big, round, glass buttons where you expect them._
 
-- Mute, keypad (touch tones), speaker
+- Audio, hold and mute on top; more, end and keypad below, like iOS 27
+- Touch tones from the keypad
 - Bluetooth headsets, car kits and wired headphones in the audio menu
 - Hold, add a call, swap and merge calls into a conference
 - End or talk privately with one person in a conference
 - Call timer, and the screen turns off when the phone is at your ear
 - A green pill takes you back to the call from anywhere in the app
 
-### ⭐ Favorites and 🕘 Recents
-_The people you call most, one tap away._
+### ⭐ Calls: favorites, recents and voicemail
+_The iOS 27 unified layout — or Classic tabs, if you prefer._
 
-- Favorites from your starred contacts; pick the number when there are several
-- Recents with missed calls in red, All and Missed, and back-to-back calls grouped
+- Favorites as big round tiles at the top; pick the number when there are several
+- Recent calls and voicemails in one list, with Missed and Voicemail filters
+- Missed calls in red, and back-to-back calls grouped
+- A Search tab for contacts, calls and numbers
+- Switch to the Classic layout (Favorites, Recents, Contacts, Keypad, Voicemail) in Settings
 - Call details: times, durations, which SIM, call back, message, block, delete
 - Missed-call badge on the tab bar
 
@@ -134,7 +138,8 @@ app/src/main/java/com/photos/phone/
     ├── Root.kt              Navigation, first-run setup, return-to-call pill
     ├── InCall.kt            Call screen: buttons, audio menu, conference, keypad
     ├── Keypad.kt            Keypad tab and the dial pad
-    ├── Tabs.kt              Favorites, Recents, call details, Voicemail
+    ├── CallsTab.kt          Calls (favorites, recents, voicemail) and Search
+    ├── Tabs.kt              Classic Favorites, Recents, Voicemail; call details
     ├── ContactsUi.kt        Contacts list, contact card, editor, picker
     ├── PhoneSettings.kt     Settings, App Lock, Blocked Contacts
     ├── Updates.kt           In-app updates

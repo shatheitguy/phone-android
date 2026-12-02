@@ -91,7 +91,11 @@ fun PhoneTheme(lockable: Boolean = true, forceDark: Boolean = false, content: @C
             ctl.isAppearanceLightNavigationBars = !dark
         }
     }
-    val ios = if (dark) DarkIos else LightIos
+    // Every highlight follows the phone's own accent colour (Material You); iOS blue before Android 12.
+    val base = if (dark) DarkIos else LightIos
+    val ios = if (android.os.Build.VERSION.SDK_INT >= 31) {
+        base.copy(accent = Color(ctx.getColor(if (dark) android.R.color.system_accent1_500 else android.R.color.system_accent1_600)))
+    } else base
     val scheme = if (dark) {
         darkColorScheme(
             primary = ios.accent, background = ios.bg, surface = ios.card,
@@ -112,9 +116,4 @@ fun PhoneTheme(lockable: Boolean = true, forceDark: Boolean = false, content: @C
 
 /** The phone's own accent colour (Material You), used for highlights. iOS blue on older Android. */
 @Composable
-fun systemAccent(): Color {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val c = LocalIos.current
-    if (android.os.Build.VERSION.SDK_INT < 31) return c.accent
-    return Color(ctx.getColor(if (c.dark) android.R.color.system_accent1_500 else android.R.color.system_accent1_600))
-}
+fun systemAccent(): Color = LocalIos.current.accent

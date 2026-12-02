@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
                         app.popTo(0)
                         app.select(PhoneTab.Keypad)
                     }
-                    i.type == "vnd.android.cursor.dir/calls" -> { app.popTo(0); app.select(PhoneTab.Recents) }
+                    i.type == "vnd.android.cursor.dir/calls" -> { app.popTo(0); app.select(app.recentsTab) }
                     i.type == ContactsContract.Contacts.CONTENT_ITEM_TYPE || i.type == "vnd.android.cursor.item/person" ->
                         data?.lastPathSegment?.toLongOrNull()?.let { app.push(Route.Contact(it)) }
                     i.action != Intent.ACTION_VIEW -> { app.popTo(0); app.select(PhoneTab.Keypad) }

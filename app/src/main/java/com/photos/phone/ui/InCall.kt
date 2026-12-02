@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -227,6 +228,7 @@ private fun OngoingCall() {
     var keypad by remember { mutableStateOf(false) }
     var dtmf by remember { mutableStateOf("") }
     var audioMenu by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     var participants by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
@@ -261,37 +263,44 @@ private fun OngoingCall() {
             onInfo = if (call.isConference()) ({ participants = true }) else null,
         )
         Spacer(Modifier.weight(1f))
+        val bt = audio != null && audio.supportedRouteMask and CallAudioState.ROUTE_BLUETOOTH != 0
+        val speakerOn = audio?.route == CallAudioState.ROUTE_SPEAKER
+        val muted = audio?.isMuted == true
+        val holding = state == Call.STATE_HOLDING
+        val canHold = call.can(Call.Details.CAPABILITY_HOLD) || call.can(Call.Details.CAPABILITY_SUPPORT_HOLD)
+        val canMerge = call.can(Call.Details.CAPABILITY_MERGE_CONFERENCE) || call.conferenceableCalls.isNotEmpty()
+        val two = others.isNotEmpty()
+        val end: @Composable () -> Unit = { CallButton(PhoneIcons.HangUp, "end", false, bg = CallRed) { call.disconnect() } }
         if (keypad) {
             DialPad(dark = true, onPress = { ch -> dtmf += ch; call.playDtmfTone(ch) }, onRelease = { call.stopDtmfTone() })
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+                Spacer(Modifier.width(84.dp))
+                end()
+                Box(Modifier.width(84.dp).height(76.dp), contentAlignment = Alignment.Center) {
+                    Text("Hide", color = White, fontSize = 18.sp, modifier = Modifier.tap { keypad = false }.padding(12.dp))
+                }
+            }
         } else {
-            val bt = audio != null && audio.supportedRouteMask and CallAudioState.ROUTE_BLUETOOTH != 0
-            val speakerOn = audio?.route == CallAudioState.ROUTE_SPEAKER
-            val muted = audio?.isMuted == true
-            val holding = state == Call.STATE_HOLDING
-            val canHold = call.can(Call.Details.CAPABILITY_HOLD) || call.can(Call.Details.CAPABILITY_SUPPORT_HOLD)
-            val canMerge = call.can(Call.Details.CAPABILITY_MERGE_CONFERENCE) || call.conferenceableCalls.isNotEmpty()
-            val two = others.isNotEmpty()
+            // The iOS 27 arrangement: audio, hold and mute on top; more, end and keypad below.
             val grid: List<List<@Composable () -> Unit>> = listOf(
                 listOf(
-                    { CallButton(PhoneIcons.MicOff, "mute", muted) { Calls.service?.mute(!muted) } },
-                    { CallButton(PhoneIcons.Keypad, "keypad", false) { keypad = true } },
                     {
                         if (bt) CallButton(routeIcon(audio?.route), "audio", audio?.route != CallAudioState.ROUTE_EARPIECE && audio?.route != CallAudioState.ROUTE_WIRED_HEADSET) { audioMenu = true }
                         else CallButton(PhoneIcons.Speaker, "speaker", speakerOn) {
                             Calls.service?.route(if (speakerOn) CallAudioState.ROUTE_WIRED_OR_EARPIECE else CallAudioState.ROUTE_SPEAKER)
                         }
                     },
-                ),
-                listOf(
-                    {
-                        if (two && canMerge) CallButton(PhoneIcons.Merge, "merge calls", false) { merge(call) }
-                        else CallButton(PhoneIcons.Plus, "add call", false, enabled = !two || others.size < 2) { openApp(ctx, PhoneTab.Keypad) }
-                    },
                     {
                         if (two) CallButton(PhoneIcons.Swap, "swap", false) { swap(call, others.first()) }
                         else CallButton(PhoneIcons.Pause, "hold", holding, enabled = canHold) { if (holding) call.unhold() else call.hold() }
                     },
-                    { CallButton(PhoneIcons.Contacts, "contacts", false) { openApp(ctx, PhoneTab.Contacts) } },
+                    { CallButton(PhoneIcons.MicOff, "mute", muted) { Calls.service?.mute(!muted) } },
+                ),
+                listOf(
+                    { CallButton(IosIcons.More, "more", false) { more = true } },
+                    end,
+                    { CallButton(PhoneIcons.Keypad, "keypad", false) { keypad = true } },
                 ),
             )
             Column(Modifier.fillMaxWidth().padding(horizontal = 30.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -300,17 +309,13 @@ private fun OngoingCall() {
                 }
             }
         }
-        Spacer(Modifier.height(34.dp))
-        Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp)) {
-            Box(Modifier.align(Alignment.Center)) {
-                RoundAction(PhoneIcons.HangUp, null, CallRed, White) { call.disconnect() }
-            }
-            if (keypad) {
-                Text(
-                    "Hide", color = White, fontSize = 18.sp,
-                    modifier = Modifier.align(Alignment.CenterEnd).tap { keypad = false }.padding(12.dp),
-                )
-            }
+        if (more) {
+            ActionSheet(null, buildList {
+                if (two && canMerge) add(MenuAction("Merge Calls", PhoneIcons.Merge) { merge(call) })
+                if (others.size < 2) add(MenuAction("Add Call", PhoneIcons.Plus) { openApp(ctx, PhoneTab.Keypad) })
+                if (two && canHold) add(MenuAction(if (holding) "Resume" else "Hold", PhoneIcons.Pause) { if (holding) call.unhold() else call.hold() })
+                add(MenuAction("Contacts", PhoneIcons.Contacts) { openApp(ctx, PhoneTab.Contacts) })
+            }) { more = false }
         }
     }
 
@@ -377,10 +382,12 @@ private fun Context.findActivity(): Activity? {
 }
 
 @Composable
-private fun CallButton(icon: ImageVector, label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun CallButton(icon: ImageVector, label: String, on: Boolean, enabled: Boolean = true, bg: Color? = null, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp)) {
         Box(
-            Modifier.size(76.dp).clip(CircleShape).background(if (on) White else ButtonBg).tap(enabled = enabled, onClick = onClick),
+            Modifier.size(76.dp).clip(CircleShape).background(bg ?: if (on) White else ButtonBg)
+                .border(0.5.dp, if (bg == null && !on) Color.White.copy(alpha = 0.22f) else Color.Transparent, CircleShape)
+                .tap(enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             val tint = if (on) Color.Black else White

@@ -53,8 +53,30 @@ sealed interface Route {
 }
 
 class AppState(private val ctx: Context) {
-    var tab by mutableStateOf(PhoneTab.entries.getOrElse(AppPrefs.get(ctx).int("tab", PhoneTab.Keypad.ordinal)) { PhoneTab.Keypad })
-        private set
+    private val prefs = AppPrefs.get(ctx)
+    private var chosen by mutableStateOf(
+        PhoneTab.entries.firstOrNull { it.name == ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("tabName", null) } ?: PhoneTab.Calls,
+    )
+
+    /** iOS 27's unified layout (Calls, Contacts, Keypad, Search), or the classic five tabs. */
+    val classic: Boolean get() = prefs.flag(ClassicLayout, false)
+    val tabs: List<PhoneTab>
+        get() = if (classic) listOf(PhoneTab.Favorites, PhoneTab.Recents, PhoneTab.Contacts, PhoneTab.Keypad, PhoneTab.Voicemail)
+        else listOf(PhoneTab.Calls, PhoneTab.Contacts, PhoneTab.Keypad, PhoneTab.Search)
+
+    /** The open tab, mapped onto the current layout. */
+    val tab: PhoneTab
+        get() {
+            val t = tabs
+            return when {
+                chosen in t -> chosen
+                chosen == PhoneTab.Calls || chosen == PhoneTab.Search -> PhoneTab.Recents
+                else -> PhoneTab.Calls
+            }.let { if (it in t) it else t.first() }
+        }
+    val recentsTab get() = if (classic) PhoneTab.Recents else PhoneTab.Calls
+
+    private val ctxRef = ctx
     /** What's typed on the keypad; kept while you switch tabs. */
     var dial by mutableStateOf("")
 
@@ -63,9 +85,11 @@ class AppState(private val ctx: Context) {
     val stack = mutableStateListOf<Entry>()
 
     fun select(t: PhoneTab) {
-        tab = t
-        AppPrefs.get(ctx).putInt("tab", t.ordinal)
+        chosen = t
+        ctxRef.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("tabName", t.name).apply()
     }
+
+    companion object { const val ClassicLayout = "classicLayout" }
 
     fun push(r: Route) { stack += Entry(nextId++, r) }
     fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
@@ -84,13 +108,15 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
         BackHandler(enabled = app.stack.isEmpty() && app.tab == PhoneTab.Keypad && app.dial.isNotEmpty()) { app.dial = "" }
         Box(Modifier.fillMaxSize().background(c.bg)) {
             when (app.tab) {
+                PhoneTab.Calls -> CallsScreen()
+                PhoneTab.Search -> SearchScreen()
                 PhoneTab.Favorites -> FavoritesScreen()
                 PhoneTab.Recents -> RecentsScreen()
                 PhoneTab.Contacts -> ContactsScreen()
                 PhoneTab.Keypad -> KeypadScreen()
                 PhoneTab.Voicemail -> VoicemailScreen()
             }
-            FloatingTabBar(app.tab, store.missed, { app.select(it) }, Modifier.align(Alignment.BottomCenter))
+            FloatingTabBar(app.tabs, app.tab, store.missed, { app.select(it) }, Modifier.align(Alignment.BottomCenter))
             app.stack.forEach { e ->
                 key(e.id) {
                     Page(onBack = { app.stack.remove(e) }) { back ->

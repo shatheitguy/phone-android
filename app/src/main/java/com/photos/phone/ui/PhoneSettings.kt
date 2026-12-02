@@ -104,6 +104,20 @@ fun PhoneSettingsScreen(back: () -> Unit) {
                 }
             }
         }
+        item {
+            SettingsGroup(
+                header = "Layout",
+                footer = "Unified puts Favorites, recent calls and voicemail together in Calls, like iOS 27. Classic has separate Favorites, Recents and Voicemail tabs.",
+            ) {
+                val classic = prefs.flag(AppState.ClassicLayout, false)
+                listOf("Unified", "Classic").forEachIndexed { i, label ->
+                    SettingsRow(
+                        label, chevron = false, last = i == 1,
+                        trailing = { if (classic == (i == 1)) Text("✓", fontSize = 17.sp, color = systemAccent()) },
+                    ) { prefs.setFlag(AppState.ClassicLayout, i == 1) }
+                }
+            }
+        }
         item { SettingsGroup(header = "Appearance") { AppearanceRow(prefs) } }
         item { AppLockSettings("Phone") }
         commonSettings("Phone", prefs)

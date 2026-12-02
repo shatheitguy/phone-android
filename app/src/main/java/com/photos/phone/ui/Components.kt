@@ -153,10 +153,9 @@ fun GlassPill(text: String, color: Color? = null, enabled: Boolean = true, heigh
 
 /** The floating glass tab bar, iOS 26 style, with the phone's accent colour behind the open tab. */
 @Composable
-fun FloatingTabBar(current: PhoneTab, missed: Int, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
+fun FloatingTabBar(tabs: List<PhoneTab>, current: PhoneTab, missed: Int, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
     val c = LocalIos.current
     val (container, border, _) = glass()
-    val tabs = PhoneTab.entries
     val screenW = LocalConfiguration.current.screenWidthDp.dp
     val itemW = ((screenW - 32.dp - 10.dp) / tabs.size).coerceAtMost(76.dp)
     Box(
@@ -185,7 +184,7 @@ fun FloatingTabBar(current: PhoneTab, missed: Int, onSelect: (PhoneTab) -> Unit,
                 ) {
                     Box {
                         Icon(t.icon, null, tint = col, modifier = Modifier.size(25.dp))
-                        if (t == PhoneTab.Recents && missed > 0) {
+                        if ((t == PhoneTab.Recents || t == PhoneTab.Calls) && missed > 0) {
                             Box(
                                 Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp).clip(CircleShape).background(c.red)
                                     .padding(horizontal = 5.dp),
@@ -202,6 +201,8 @@ fun FloatingTabBar(current: PhoneTab, missed: Int, onSelect: (PhoneTab) -> Unit,
 }
 
 enum class PhoneTab(val label: String, val icon: ImageVector) {
+    Calls("Calls", PhoneIcons.Handset),
+    Search("Search", IosIcons.Search),
     Favorites("Favorites", PhoneIcons.StarFill),
     Recents("Recents", PhoneIcons.Recents),
     Contacts("Contacts", PhoneIcons.Contacts),

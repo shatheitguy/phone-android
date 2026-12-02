@@ -127,7 +127,8 @@ fun RecentsScreen() {
                 Box(Modifier.align(Alignment.CenterEnd)) {
                     GlassCircle(IosIcons.More) { menu = true }
                     IosMenu(menu, { menu = false }, listOf(
-                        MenuAction("Clear All Recents", IosIcons.Trash, destructive = true) { confirmClear = true },
+                        MenuAction("Unified Layout", PhoneIcons.Handset) { AppPrefs.get(ctx).setFlag(AppState.ClassicLayout, false) },
+                        MenuAction("Clear All Recents", IosIcons.Trash, destructive = true, divider = true) { confirmClear = true },
                         MenuAction("Settings", IosIcons.Sliders, divider = true) { app.push(Route.Settings) },
                     ))
                 }
@@ -169,7 +170,7 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun RecentRow(g: RecentGroup, multiSim: Boolean) {
+internal fun RecentRow(g: RecentGroup, multiSim: Boolean) {
     val app = LocalApp.current
     val store = LocalStore.current
     val ctx = LocalContext.current
@@ -300,7 +301,7 @@ private fun kind(e: CallEntry) = when (e.type) {
 
 // ---------- Voicemail ----------
 
-private data class Voicemail(val id: Long, val number: String, val date: Long, val duration: Long, val uri: Uri, val transcript: String?)
+internal data class Voicemail(val id: Long, val number: String, val date: Long, val duration: Long, val uri: Uri, val transcript: String?)
 
 @Composable
 fun VoicemailScreen() {
@@ -376,7 +377,7 @@ fun VoicemailScreen() {
 }
 
 /** Visual voicemail, when the carrier supports it. The default Phone app may read it. */
-private fun loadVoicemails(ctx: android.content.Context): List<Voicemail> = runCatching {
+internal fun loadVoicemails(ctx: android.content.Context): List<Voicemail> = runCatching {
     val uri = VoicemailContract.Voicemails.CONTENT_URI
     ctx.contentResolver.query(
         uri,
