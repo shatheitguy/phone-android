@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone for Android</title>
+<meta name="description" content="An iPhone-style phone and contacts app for Android that becomes your default phone app.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#000;--bg2:#0d0d0f;--card:#1c1c1e;--card2:#2c2c2e;--label:#fff;--secondary:#8d8d93;
+  --sep:rgba(84,84,88,.6);--accent:#ffffff;--glass:rgba(42,42,45,.88);--glass-border:rgba(255,255,255,.15);
+  --radius:22px;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#fff;--bg2:#f2f2f7;--card:#fff;--card2:#e9e9ec;--label:#000;--secondary:#8a8a8e;
+    --sep:rgba(60,60,67,.3);--accent:#000000;--glass:rgba(255,255,255,.92);--glass-border:rgba(0,0,0,.08);
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--label);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;line-height:1.5}
+a{color:var(--accent);text-decoration:none}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+
+/* nav */
+nav{position:sticky;top:0;z-index:10;backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);background:color-mix(in srgb,var(--bg) 78%,transparent);border-bottom:.5px solid var(--sep)}
+nav .wrap{display:flex;align-items:center;gap:12px;height:56px}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;color:var(--label)}
+nav .brand img{width:28px;height:28px;border-radius:7px}
+nav .links{margin-left:auto;display:flex;gap:22px;font-size:15px}
+nav .links a{color:var(--secondary)}
+nav .links a:hover{color:var(--label)}
+
+/* hero */
+.hero{text-align:center;padding:84px 0 40px}
+.hero .icon{width:112px;height:112px;border-radius:26px;box-shadow:0 20px 60px rgba(255,94,126,.35)}
+.hero h1{font-size:clamp(44px,8vw,80px);font-weight:700;letter-spacing:-.03em;margin-top:26px;line-height:1.05}
+.hero p{font-size:clamp(18px,2.4vw,22px);color:var(--secondary);max-width:640px;margin:16px auto 0}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:32px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:50px;padding:0 26px;border-radius:999px;font-size:17px;font-weight:600}
+.btn.primary{background:linear-gradient(120deg,#ff9a4d,#ff5e7e 50%,#8a5cff);color:#fff}
+.btn.glass{background:var(--glass);color:var(--label);border:.5px solid var(--glass-border)}
+.btn:hover{filter:brightness(1.08)}
+.meta{margin-top:14px;font-size:13px;color:var(--secondary)}
+
+/* phones */
+.phones{display:flex;justify-content:center;gap:28px;padding:40px 0 30px;overflow-x:auto;scrollbar-width:none}
+.phones::-webkit-scrollbar{display:none}
+.phone{flex:0 0 auto;width:250px;height:520px;border-radius:44px;background:#000;border:10px solid #1d1d20;box-shadow:0 30px 80px rgba(0,0,0,.45),0 0 0 1px #3a3a3e;position:relative;overflow:hidden;color:#fff}
+.phone.mid{transform:translateY(-24px)}
+.island{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:78px;height:22px;border-radius:12px;background:#000;z-index:5}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5px}
+.grid i{display:block;aspect-ratio:1}
+.lib-head{position:absolute;top:0;left:0;right:0;padding:40px 14px 30px;background:linear-gradient(#000e,#0006 60%,transparent);display:flex;align-items:center;gap:7px;z-index:3}
+.lib-head b{font-size:24px;letter-spacing:-.02em;line-height:1}
+.lib-head small{display:block;font-size:11px;font-weight:600;margin-top:3px}
+.gc{width:32px;height:32px;border-radius:50%;background:rgba(44,44,46,.85);border:.5px solid rgba(255,255,255,.2);display:grid;place-items:center}
+.gp{height:32px;padding:0 13px;border-radius:16px;background:rgba(44,44,46,.85);border:.5px solid rgba(255,255,255,.2);display:grid;place-items:center;font-size:12px}
+.tabbar{position:absolute;bottom:12px;left:12px;right:12px;display:flex;align-items:center;z-index:3}
+.tabcap{display:flex;padding:3px;border-radius:30px;background:rgba(42,42,45,.92);border:.5px solid rgba(255,255,255,.15)}
+.tab{width:50px;padding:5px 0;border-radius:24px;text-align:center;font-size:9px;font-weight:500}
+.tab.on{background:#111113;color:#fff}
+.tab svg{display:block;margin:0 auto 1px}
+.searchbtn{margin-left:auto;width:44px;height:44px;border-radius:50%;background:rgba(42,42,45,.92);border:.5px solid rgba(255,255,255,.15);display:grid;place-items:center}
+.viewer-photo{position:absolute;top:120px;left:0;right:0;height:230px}
+.v-top{position:absolute;top:38px;left:12px;right:12px;display:flex;align-items:center;z-index:3}
+.v-top .t{flex:1;text-align:center;font-size:12px;font-weight:600;line-height:1.2}
+.v-top .t span{display:block;font-weight:400;font-size:10px;color:#8d8d93}
+.strip{position:absolute;bottom:66px;left:0;right:0;display:flex;justify-content:center;gap:1.5px;align-items:center}
+.strip i{display:block;width:16px;height:22px;border-radius:2px}
+.strip i.on{width:22px;height:26px}
+.v-bar{position:absolute;bottom:14px;left:12px;right:12px;display:flex;align-items:center;justify-content:space-between}
+.v-cap{display:flex;gap:14px;padding:0 14px;height:38px;align-items:center;border-radius:20px;background:rgba(42,42,45,.92);border:.5px solid rgba(255,255,255,.15)}
+.alb{padding:40px 14px 0}
+.alb h4{font-size:24px;letter-spacing:-.02em}
+.alb .sec{display:flex;justify-content:space-between;align-items:baseline;margin:12px 0 6px;font-size:14px;font-weight:700}
+.alb .sec a{font-size:12px;font-weight:400}
+.mem{height:150px;border-radius:14px;position:relative;overflow:hidden}
+.mem div{position:absolute;left:12px;bottom:10px}
+.mem b{display:block;font-size:17px}
+.mem small{font-size:8px;letter-spacing:.1em;opacity:.85}
+.albrow{display:flex;gap:8px}
+.albrow div{flex:1}
+.albrow i{display:block;aspect-ratio:1;border-radius:6px}
+.albrow p{font-size:9px;margin-top:3px}
+.albrow p span{display:block;color:#8d8d93}
+.list{margin-top:8px;font-size:11px;color:#fff}
+.list div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:.5px solid rgba(84,84,88,.6)}
+.list div span{color:#8d8d93}
+
+/* features */
+section{padding:70px 0}
+.eyebrow{background:linear-gradient(90deg,#ffb443,#ff5e7e,#8a5cff);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600;font-size:15px;text-align:center}
+h2{font-size:clamp(32px,5vw,48px);font-weight:700;letter-spacing:-.025em;text-align:center;line-height:1.1;margin-top:6px}
+.lead{color:var(--secondary);font-size:19px;text-align:center;max-width:620px;margin:14px auto 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:44px}
+.card{background:var(--bg2);border-radius:var(--radius);padding:26px}
+.card .ic{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;margin-bottom:16px}
+.card h3{font-size:21px;letter-spacing:-.01em}
+.card p{color:var(--secondary);margin-top:6px;font-size:16px}
+.card ul{margin-top:10px;padding-left:18px;color:var(--secondary);font-size:15px}
+.card li{margin:3px 0}
+
+
+/* author */
+.author{display:flex;align-items:center;gap:22px;background:var(--bg2);border-radius:28px;padding:30px;max-width:720px;margin:36px auto 0}
+.author img{width:92px;height:92px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 0 3px var(--bg),0 0 0 5px #ff5e7e}
+.author h3{font-size:24px;letter-spacing:-.01em}
+.author .role{color:var(--secondary);font-size:15px;margin-top:2px}
+.author p{color:var(--secondary);font-size:15px;margin-top:10px}
+.author .links2{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.author .links2 a{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border-radius:999px;background:var(--card);color:var(--label);font-size:14px;font-weight:600;border:.5px solid var(--glass-border)}
+@media (max-width:640px){.author{flex-direction:column;text-align:center}.author .links2{justify-content:center}}
+
+/* privacy */
+.privacy{background:var(--bg2);border-radius:28px;padding:48px 28px;text-align:center}
+.pills{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:26px}
+.pill{background:var(--card);border-radius:999px;padding:10px 18px;font-size:15px;font-weight:500}
+
+/* install */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px;margin-top:40px}
+.step{background:var(--bg2);border-radius:var(--radius);padding:24px}
+.step .n{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#ffb443,#ff5e7e,#8a5cff);color:#fff;display:grid;place-items:center;font-weight:700;margin-bottom:14px}
+.step h3{font-size:18px}
+.step p{color:var(--secondary);font-size:15px;margin-top:4px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:var(--card);padding:2px 6px;border-radius:6px}
+footer{border-top:.5px solid var(--sep);padding:30px 0 50px;color:var(--secondary);font-size:13px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
+@media (max-width:640px){
+  nav .links{gap:16px;font-size:14px}
+  nav .links .hide-sm{display:none}
+  .phones{justify-content:flex-start;padding-left:20px;padding-right:20px}
+  .phone.mid{transform:none}
+  section{padding:54px 0}
+}
+
+
+/* Phone mockups */
+.ptabbar{position:absolute;bottom:12px;left:8px;right:8px;display:flex;justify-content:center;z-index:3}
+.ptabbar .tabcap .tab{width:43px;font-size:7.5px}
+.ptabbar .tab.on{background:#ff5e7e}
+.kp{position:absolute;top:64px;left:0;right:0;text-align:center}
+.kp .num{font-size:24px;letter-spacing:.02em}
+.kp .sug{font-size:10px;color:#ff8aa1;margin-top:4px;height:14px}
+.keys{display:grid;grid-template-columns:repeat(3,46px);gap:8px 18px;justify-content:center;margin-top:12px}
+.key{width:46px;height:46px;border-radius:50%;background:#333335;display:grid;place-items:center;line-height:1}
+.key b{font-size:20px;font-weight:400;display:block}
+.key small{font-size:6px;font-weight:700;letter-spacing:.12em;display:block;margin-top:1px}
+.callbtn{width:48px;height:48px;border-radius:50%;background:#34c759;display:grid;place-items:center;margin:10px auto 0}
+.incoming{position:absolute;inset:0;overflow:hidden;background:#1b1d22}
+.incoming .bg{position:absolute;inset:-30px;background:url(https://picsum.photos/seed/phone-call/500/1000) center/cover no-repeat;filter:blur(24px) brightness(.55)}
+.incoming .who{position:absolute;top:70px;left:0;right:0;text-align:center}
+.incoming .av{width:64px;height:64px;border-radius:50%;margin:0 auto 10px;background:url(https://picsum.photos/seed/phone-avatar/200/200) center/cover,#858a96}
+.incoming .who b{display:block;font-size:24px;font-weight:400}
+.incoming .who span{font-size:12px;color:rgba(255,255,255,.65)}
+.incoming .msg{position:absolute;bottom:150px;left:0;right:0;text-align:center;font-size:10px}
+.incoming .acts{position:absolute;bottom:56px;left:34px;right:34px;display:flex;justify-content:space-between;text-align:center;font-size:10px}
+.rb{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;margin-bottom:6px}
+.rhead{padding:38px 14px 0}
+.seg{display:flex;width:max-content;margin:0 auto 8px;padding:2px;border-radius:14px;background:#1c1c1e;font-size:10px;font-weight:600}
+.seg span{padding:4px 14px;border-radius:12px}
+.seg .on{background:#ff5e7e}
+.rhead h4{font-size:24px;letter-spacing:-.02em}
+.rows{margin-top:6px}
+.row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:.5px solid rgba(84,84,88,.6);font-size:11px}
+.row .a{width:26px;height:26px;border-radius:50%;background:linear-gradient(#a5abb8,#858a96);display:grid;place-items:center;font-size:10px;flex:0 0 auto;background-size:cover;background-position:center}
+.row b{display:block;font-weight:600}
+.row small{color:#8d8d93;font-size:9px}
+.row .t{margin-left:auto;color:#8d8d93;font-size:9px;display:flex;align-items:center;gap:6px}
+.row .i{width:13px;height:13px;border-radius:50%;border:1.3px solid #ff5e7e;color:#ff5e7e;font-size:8px;display:grid;place-items:center;font-weight:700}
+.miss{color:#ff453a}
+</style>
+</head>
+<body>
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="icon.svg" alt="">Phone</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a class="hide-sm" href="#family">Apps</a>
+      <a class="hide-sm" href="#author">Author</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/shatheitguy/phone-android">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero wrap">
+  <img class="icon" src="icon.svg" alt="Phone app icon">
+  <h1>Phone.<br>Now on Android.</h1>
+  <p>Favorites, Recents, Contacts, Keypad and Voicemail, a full-screen call screen over the lock screen, and blocked numbers — with the calm, familiar feel of the iPhone Phone app.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/shatheitguy/phone-android/releases/latest">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>
+      Download APK
+    </a>
+    <a class="btn glass" href="https://github.com/shatheitguy/phone-android">View source</a>
+  </div>
+  <div class="meta">Free · Android 10 or newer · Becomes your default phone app</div>
+</header>
+
+<div class="phones" aria-hidden="true">
+  <div class="phone">
+    <div class="island"></div>
+    <div class="rhead">
+      <div class="seg"><span class="on">All</span><span>Missed</span></div>
+      <h4>Recents</h4>
+      <div class="rows"><div class="row"><div class="a" style="background-image:url(https://picsum.photos/seed/phone-mia/80/80)"></div><div><b class="">Mia Torres (2)</b><small>mobile</small></div><div class="t">10:42 AM<span class="i">i</span></div></div><div class="row"><div class="a" style="">#</div><div><b class="miss">+971 4 555 0142 </b><small>unknown</small></div><div class="t">9:15 AM<span class="i">i</span></div></div><div class="row"><div class="a" style="background-image:url(https://picsum.photos/seed/phone-leo/80/80)"></div><div><b class="">Leo Park </b><small>work</small></div><div class="t">Yesterday<span class="i">i</span></div></div><div class="row"><div class="a" style="background-image:url(https://picsum.photos/seed/phone-ava/80/80)"></div><div><b class="miss">Ava Chen </b><small>mobile</small></div><div class="t">Yesterday<span class="i">i</span></div></div><div class="row"><div class="a" style="background-image:url(https://picsum.photos/seed/phone-noah/80/80)"></div><div><b class="">Noah Kim </b><small>home</small></div><div class="t">Saturday<span class="i">i</span></div></div><div class="row"><div class="a" style="">D</div><div><b class="">Dentist </b><small>work</small></div><div class="t">Friday<span class="i">i</span></div></div><div class="row"><div class="a" style="background-image:url(https://picsum.photos/seed/phone-zara/80/80)"></div><div><b class="">Zara Ali </b><small>mobile</small></div><div class="t">27/11/26<span class="i">i</span></div></div></div>
+    </div>
+    <div class="ptabbar"><div class="tabcap"><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>Favorites</div><div class="tab on"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>Recents</div><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88C7.55 15.8 9.68 15 12 15s4.45.8 6.14 2.12C16.43 19.18 14.03 20 12 20z"/></svg>Contacts</div><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><circle fill="currentColor" cx="6" cy="3.5" r="2.1"/><circle fill="currentColor" cx="12" cy="3.5" r="2.1"/><circle fill="currentColor" cx="18" cy="3.5" r="2.1"/><circle fill="currentColor" cx="6" cy="9.1" r="2.1"/><circle fill="currentColor" cx="12" cy="9.1" r="2.1"/><circle fill="currentColor" cx="18" cy="9.1" r="2.1"/><circle fill="currentColor" cx="6" cy="14.7" r="2.1"/><circle fill="currentColor" cx="12" cy="14.7" r="2.1"/><circle fill="currentColor" cx="18" cy="14.7" r="2.1"/><circle fill="currentColor" cx="12" cy="20.3" r="2.1"/></svg>Keypad</div><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M18.5 6C15.46 6 13 8.46 13 11.5c0 1.33.47 2.55 1.26 3.5H9.74c.79-.95 1.26-2.17 1.26-3.5C11 8.46 8.54 6 5.5 6S0 8.46 0 11.5 2.46 17 5.5 17h13c3.04 0 5.5-2.46 5.5-5.5S21.54 6 18.5 6zm-13 9C3.57 15 2 13.43 2 11.5S3.57 8 5.5 8 9 9.57 9 11.5 7.43 15 5.5 15zm13 0c-1.93 0-3.5-1.57-3.5-3.5S16.57 8 18.5 8 22 9.57 22 11.5 20.43 15 18.5 15z"/></svg>Voicemail</div></div></div>
+  </div>
+
+  <div class="phone mid">
+    <div class="incoming">
+      <div class="bg"></div>
+      <div class="island"></div>
+      <div class="who"><div class="av"></div><b>Mia Torres</b><span>mobile · incoming call</span></div>
+      <div class="msg"><svg width="18" height="18" viewBox="0 0 24 24"><path fill="#fff" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg><br>Message</div>
+      <div class="acts">
+        <div><div class="rb" style="background:#ff3b30"><svg width="26" height="26" viewBox="0 0 24 24"><path fill="#fff" d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg></div>Decline</div>
+        <div><div class="rb" style="background:#34c759"><svg width="26" height="26" viewBox="0 0 24 24"><path fill="#fff" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></div>Accept</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="phone">
+    <div class="island"></div>
+    <div class="kp">
+      <div class="num">050 123 45</div>
+      <div class="sug">Mia Torres 050 123 4567</div>
+      <div class="keys"><div class="key"><div><b>1</b><small>&nbsp;</small></div></div><div class="key"><div><b>2</b><small>ABC</small></div></div><div class="key"><div><b>3</b><small>DEF</small></div></div><div class="key"><div><b>4</b><small>GHI</small></div></div><div class="key"><div><b>5</b><small>JKL</small></div></div><div class="key"><div><b>6</b><small>MNO</small></div></div><div class="key"><div><b>7</b><small>PQRS</small></div></div><div class="key"><div><b>8</b><small>TUV</small></div></div><div class="key"><div><b>9</b><small>WXYZ</small></div></div><div class="key"><div><b>*</b><small>&nbsp;</small></div></div><div class="key"><div><b>0</b><small>+</small></div></div><div class="key"><div><b>#</b><small>&nbsp;</small></div></div></div>
+      <div class="callbtn"><svg width="26" height="26" viewBox="0 0 24 24"><path fill="#fff" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></div>
+    </div>
+    <div class="ptabbar"><div class="tabcap"><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>Favorites</div><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>Recents</div><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88C7.55 15.8 9.68 15 12 15s4.45.8 6.14 2.12C16.43 19.18 14.03 20 12 20z"/></svg>Contacts</div><div class="tab on"><svg width="16" height="16" viewBox="0 0 24 24"><circle fill="currentColor" cx="6" cy="3.5" r="2.1"/><circle fill="currentColor" cx="12" cy="3.5" r="2.1"/><circle fill="currentColor" cx="18" cy="3.5" r="2.1"/><circle fill="currentColor" cx="6" cy="9.1" r="2.1"/><circle fill="currentColor" cx="12" cy="9.1" r="2.1"/><circle fill="currentColor" cx="18" cy="9.1" r="2.1"/><circle fill="currentColor" cx="6" cy="14.7" r="2.1"/><circle fill="currentColor" cx="12" cy="14.7" r="2.1"/><circle fill="currentColor" cx="18" cy="14.7" r="2.1"/><circle fill="currentColor" cx="12" cy="20.3" r="2.1"/></svg>Keypad</div><div class="tab"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M18.5 6C15.46 6 13 8.46 13 11.5c0 1.33.47 2.55 1.26 3.5H9.74c.79-.95 1.26-2.17 1.26-3.5C11 8.46 8.54 6 5.5 6S0 8.46 0 11.5 2.46 17 5.5 17h13c3.04 0 5.5-2.46 5.5-5.5S21.54 6 18.5 6zm-13 9C3.57 15 2 13.43 2 11.5S3.57 8 5.5 8 9 9.57 9 11.5 7.43 15 5.5 15zm13 0c-1.93 0-3.5-1.57-3.5-3.5S16.57 8 18.5 8 22 9.57 22 11.5 20.43 15 18.5 15z"/></svg>Voicemail</div></div></div>
+  </div>
+</div>
+
+<section id="features" class="wrap">
+  <div class="eyebrow">Features</div>
+  <h2>Every call, beautifully simple.</h2>
+  <p class="lead">Designed to feel instantly familiar, built natively for Android.</p>
+  <div class="cards">
+    <div class="card">
+      <h3>Calls that just work</h3>
+      <p>Phone is your real phone app, not a shortcut to another one.</p>
+      <ul><li>Becomes Android's default phone app in one tap</li><li>Incoming calls fill the screen, even on the lock screen — or show as a banner while you use your phone</li><li>Answer, decline or reply with a message from the screen or the notification</li><li>The volume buttons silence the ringer</li><li>Emergency numbers always go straight through</li></ul>
+    </div>
+    <div class="card">
+      <h3>The in-call screen</h3>
+      <p>Big, round, glass buttons where you expect them.</p>
+      <ul><li>Mute, keypad (touch tones), speaker</li><li>Bluetooth headsets, car kits and wired headphones in the audio menu</li><li>Hold, add a call, swap and merge calls into a conference</li><li>Call timer, and the screen turns off at your ear</li><li>A green pill takes you back to the call from anywhere</li></ul>
+    </div>
+    <div class="card">
+      <h3>Favorites and Recents</h3>
+      <p>The people you call most, one tap away.</p>
+      <ul><li>Favorites from your starred contacts</li><li>Missed calls in red, All and Missed, back-to-back calls grouped</li><li>Call details: times, durations, which SIM, call back, block, delete</li><li>Missed-call badge on the tab bar</li></ul>
+    </div>
+    <div class="card">
+      <h3>Contacts</h3>
+      <p>All your accounts, including Google, in one list.</p>
+      <ul><li>A–Z index you can slide along, search by name or number</li><li>Phones, emails, addresses, birthday and photo</li><li>Create, edit and delete, and choose the account to save to</li><li>Share as a vCard, add to Favorites, block a caller</li></ul>
+    </div>
+    <div class="card">
+      <h3>Keypad and Voicemail</h3>
+      <p>Type a number or a name.</p>
+      <ul><li>Contact suggestions by number or by the letters on the keys</li><li>Hold 0 for +, hold 1 for voicemail, paste a number</li><li>Dual SIM: pick a line or be asked each time</li><li>Visual voicemail where your carrier offers it</li></ul>
+    </div>
+    <div class="card">
+      <h3>Blocking, App Lock and updates</h3>
+      <p>Quiet when you want it.</p>
+      <ul><li>Blocked Contacts on Android's own block list</li><li>Lock Phone with your fingerprint, face or PIN — calls are never locked</li><li>Updates from GitHub with a live progress ring</li><li>Glass menus, light or dark, in your phone's accent colour</li></ul>
+    </div>
+  </div>
+</section>
+
+<section id="family" class="wrap">
+  <div class="privacy">
+    <div class="eyebrow">Part of the family</div>
+    <h2>Photos, Files and Phone.</h2>
+    <p class="lead">The same look, the same glass tab bar, the same App Lock and in-app updates. Your contacts and call history never leave your phone.</p>
+    <div class="pills"><span class="pill">No ads</span><span class="pill">No accounts</span><span class="pill">No analytics</span><span class="pill">Open source</span></div>
+    <div class="cta"><a class="btn glass" href="https://shatheitguy.github.io/photos-android/">Get Photos</a><a class="btn glass" href="https://shatheitguy.github.io/files-android/">Get Files</a></div>
+  </div>
+</section>
+
+<section id="install" class="wrap">
+  <div class="eyebrow">Install</div>
+  <h2>Up and running in a minute.</h2>
+  <div class="steps">
+    <div class="step"><div class="n">1</div><h3>Download</h3><p>Get <code>Phone.apk</code> from the <a href="https://github.com/shatheitguy/phone-android/releases/latest">latest release</a>.</p></div>
+    <div class="step"><div class="n">2</div><h3>Install</h3><p>Open the file on your phone. If Android asks, allow installing from this source.</p></div>
+    <div class="step"><div class="n">3</div><h3>Make it your default</h3><p>Open Phone, tap <b>Set as Default Phone App</b>, then <b>Continue</b> to allow contacts, recents and calls.</p></div>
+  </div>
+</section>
+
+<section id="author" class="wrap">
+  <div class="eyebrow">Made by</div>
+  <h2>Hi, I'm Sharqan.</h2>
+  <div class="author">
+    <img src="https://github.com/shatheitguy.png" alt="Sharqan Ahamed">
+    <div>
+      <h3>Sharqan Ahamed</h3>
+      <div class="role">Designer &amp; developer of Phone, Files and Photos</div>
+      <p>I build Android apps that feel as calm and polished as the ones on iPhone, with no ads, no tracking, and everything staying on your phone.</p>
+      <div class="links2">
+        <a href="https://github.com/shatheitguy"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>@shatheitguy</a>
+        <a href="https://shatheitguy.github.io/files-android/">See Files</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Phone for Android · Made by <a href="https://github.com/shatheitguy" style="color:var(--label)">Sharqan Ahamed</a> · Built with Kotlin and Jetpack Compose</span>
+    <span>Independent project, not affiliated with Apple or Google. Pictures are free stock photos.</span>
+  </div>
+</footer>
+</body>
+</html>

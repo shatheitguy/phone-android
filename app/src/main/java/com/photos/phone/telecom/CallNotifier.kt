@@ -1,0 +1,136 @@
+package com.photos.phone.telecom
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Person
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.telecom.Call
+import com.photos.phone.CallActivity
+import com.photos.phone.R
+
+/** The incoming-call notification (full screen over the lock screen) and the ongoing-call one. */
+object CallNotifier {
+    private const val ChIncoming = "incoming_calls"
+    private const val ChOngoing = "ongoing_calls"
+    private const val Id = 1
+    const val ActionDecline = "com.photos.phone.DECLINE"
+    const val ActionHangUp = "com.photos.phone.HANG_UP"
+
+    fun channels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            NotificationChannel(ChIncoming, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                // The phone rings and vibrates by itself (Telecom); the notification stays quiet.
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(ChOngoing, "Ongoing Calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+    }
+
+    fun cancel(ctx: Context) {
+        ctx.getSystemService(NotificationManager::class.java)?.cancel(Id)
+    }
+
+    fun update(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val ringing = Calls.ringing
+        val primary = Calls.primary
+        val n = when {
+            ringing != null -> incoming(ctx, ringing)
+            primary != null -> ongoing(ctx, primary)
+            else -> { nm.cancel(Id); return }
+        }
+        runCatching { nm.notify(Id, n) }
+    }
+
+    private fun screen(ctx: Context, answer: Boolean): PendingIntent {
+        val i = CallActivity.intent(ctx).apply { if (answer) action = CallActivity.ActionAnswer }
+        return PendingIntent.getActivity(ctx, if (answer) 2 else 1, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun broadcast(ctx: Context, action: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            ctx, action.hashCode(), Intent(ctx, CallActionReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    private fun person(ctx: Context, call: Call): Person {
+        val b = Person.Builder().setName(call.displayName(ctx)).setImportant(true)
+        Calls.caller(call)?.photo?.let { runCatching { b.setIcon(Icon.createWithContentUri(Uri.parse(it))) } }
+        return b.build()
+    }
+
+    private fun incoming(ctx: Context, call: Call): Notification {
+        val full = screen(ctx, answer = false)
+        val answer = screen(ctx, answer = true)
+        val decline = broadcast(ctx, ActionDecline)
+        val b = Notification.Builder(ctx, ChIncoming)
+            .setSmallIcon(R.drawable.ic_stat_call)
+            .setContentTitle(call.displayName(ctx))
+            .setContentText(if (Calls.top.size > 1) "Call waiting" else "Incoming call")
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(full)
+            .setFullScreenIntent(full, true)
+            .setColor(0xFF34C759.toInt())
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setStyle(Notification.CallStyle.forIncomingCall(person(ctx, call), decline, answer))
+        } else {
+            b.addAction(Notification.Action.Builder(null, "Decline", decline).build())
+            b.addAction(Notification.Action.Builder(null, "Answer", answer).build())
+        }
+        return b.build()
+    }
+
+    private fun ongoing(ctx: Context, call: Call): Notification {
+        val st = call.stateOf()
+        val text = when (st) {
+            Call.STATE_DIALING, Call.STATE_CONNECTING, Call.STATE_NEW -> "Calling…"
+            Call.STATE_HOLDING -> "On hold"
+            Call.STATE_SELECT_PHONE_ACCOUNT -> "Choose a line"
+            else -> "Ongoing call"
+        }
+        val b = Notification.Builder(ctx, ChOngoing)
+            .setSmallIcon(R.drawable.ic_stat_call)
+            .setContentTitle(call.displayName(ctx))
+            .setContentText(text)
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(screen(ctx, answer = false))
+            .setColor(0xFF34C759.toInt())
+            .addAction(Notification.Action.Builder(null, "Hang Up", broadcast(ctx, ActionHangUp)).build())
+        val connected = call.details.connectTimeMillis
+        if (st == Call.STATE_ACTIVE && connected > 0) {
+            b.setUsesChronometer(true).setShowWhen(true).setWhen(connected)
+        }
+        return b.build()
+    }
+}
+
+/** Decline and Hang Up from the notification. */
+class CallActionReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        when (intent.action) {
+            CallNotifier.ActionDecline -> Calls.ringing?.reject(false, null)
+            CallNotifier.ActionHangUp -> (Calls.active ?: Calls.primary)?.disconnect()
+        }
+    }
+}

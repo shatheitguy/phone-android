@@ -1,0 +1,564 @@
+package com.photos.phone.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.photos.phone.data.Account
+import com.photos.phone.data.AddressTypes
+import com.photos.phone.data.Blocked
+import com.photos.phone.data.ContactDetail
+import com.photos.phone.data.ContactEdit
+import com.photos.phone.data.ContactSummary
+import com.photos.phone.data.ContactsRepo
+import com.photos.phone.data.EmailTypes
+import com.photos.phone.data.Labeled
+import com.photos.phone.data.Names
+import com.photos.phone.data.Numbers
+import com.photos.phone.data.PhoneTypes
+import com.photos.phone.data.T9
+import com.photos.phone.telecom.Dialer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Which account's contacts are shown; null = all. */
+object ContactFilter {
+    var account by mutableStateOf<Account?>(null)
+}
+
+fun searchContacts(list: List<ContactSummary>, q: String): List<ContactSummary> {
+    val query = T9.plain(q.trim())
+    if (query.isEmpty()) return list
+    val digits = Numbers.digitsOnly(query).removePrefix("+")
+    return list.filter { c ->
+        T9.plain(c.name).contains(query, ignoreCase = true) ||
+            (digits.length >= 3 && c.numbers.any { Numbers.digitsOnly(it).contains(digits) })
+    }
+}
+
+@Composable
+fun ContactsScreen() {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val c = LocalIos.current
+    val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    val accounts = remember(store.contacts) { store.contacts.flatMap { it.accounts }.distinct().sortedBy { it.label } }
+    val filter = ContactFilter.account
+    val shown = remember(store.contacts, query, filter) {
+        searchContacts(store.contacts.filter { filter == null || filter in it.accounts }, query)
+    }
+    val sections = remember(shown) { shown.groupBy { Names.section(it.name) } }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val myName = remember(store.contactsVersion) { if (store.canContacts) ContactsRepo.profileName(ctx) else null }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            LargeTitle(if (filter == null) "Contacts" else filter.label) {
+                Box {
+                    GlassCircle(IosIcons.More) { menu = true }
+                    IosMenu(menu, { menu = false }, buildList {
+                        add(MenuAction("All Contacts", PhoneIcons.People, checked = filter == null) { ContactFilter.account = null })
+                        accounts.forEach { a -> add(MenuAction(a.label, null, checked = filter == a) { ContactFilter.account = a }) }
+                        add(MenuAction("Settings", IosIcons.Sliders, divider = true) { app.push(Route.Settings) })
+                    })
+                }
+                GlassCircle(PhoneIcons.Plus) { app.push(Route.EditContact(null)) }
+            }
+            SearchField(query, { query = it })
+            Spacer(Modifier.height(8.dp))
+            if (!store.canContacts) {
+                EmptyState("No Access to Contacts", "Allow Phone to read your contacts to see them here.", "Allow Access") { openAppSettings(ctx) }
+                return@Column
+            }
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarSpace + 20.dp)) {
+                if (myName != null && query.isEmpty()) {
+                    item(key = "me") {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(myName, null, 56.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column {
+                                Text(myName, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.label)
+                                Text("My Card", fontSize = 14.sp, color = c.secondary)
+                            }
+                        }
+                        Divider()
+                    }
+                }
+                sections.forEach { (letter, list) ->
+                    item(key = "h_$letter") {
+                        Text(
+                            letter, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.secondary,
+                            modifier = Modifier.fillMaxWidth().background(c.bg).padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                        )
+                    }
+                    items(list, key = { it.id }) { k ->
+                        ContactRow(k) { app.push(Route.Contact(k.id)) }
+                    }
+                }
+                item(key = "count") {
+                    Text(
+                        if (shown.size == 1) "1 Contact" else "${shown.size} Contacts", fontSize = 15.sp, color = c.secondary,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    )
+                }
+                if (shown.isEmpty() && query.isNotEmpty()) item { EmptyState("No Results", "No contacts match “$query”.") }
+            }
+        }
+        if (query.isEmpty() && sections.size > 4) {
+            val letters = sections.keys.toList()
+            AlphabetIndex(letters, Modifier.align(Alignment.CenterEnd).padding(bottom = TabBarSpace / 2)) { l ->
+                var idx = (if (myName != null) 1 else 0)
+                for ((k, v) in sections) { if (k == l) break; idx += 1 + v.size }
+                scope.launch { listState.scrollToItem(idx) }
+            }
+        }
+    }
+}
+
+@Composable
+fun ContactRow(k: ContactSummary, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val c = LocalIos.current
+    Column(Modifier.fillMaxWidth().tap(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().height(46.dp).padding(start = 16.dp, end = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(k.name, k.photo, 32.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(k.name, fontSize = 17.sp, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (k.starred) Icon(PhoneIcons.StarFill, null, tint = c.tertiary, modifier = Modifier.size(14.dp))
+            trailing?.invoke()
+        }
+        Divider(60.dp)
+    }
+}
+
+/** The A–Z strip on the right: tap or slide to jump. */
+@Composable
+private fun AlphabetIndex(letters: List<String>, modifier: Modifier, onLetter: (String) -> Unit) {
+    var h by remember { mutableIntStateOf(1) }
+    val ctx = LocalContext.current
+    var last by remember { mutableStateOf("") }
+    fun at(y: Float) {
+        val i = ((y / h) * letters.size).toInt().coerceIn(0, letters.lastIndex)
+        val l = letters[i]
+        if (l != last) { last = l; Haptics.tick(ctx); onLetter(l) }
+    }
+    Column(
+        modifier.padding(end = 2.dp).onSizeChanged { h = it.height.coerceAtLeast(1) }
+            .pointerInput(letters) { detectTapGestures { at(it.y) } }
+            .pointerInput(letters) { detectVerticalDragGestures(onDragEnd = { last = "" }) { ch, _ -> at(ch.position.y) } }
+            .padding(horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        letters.forEach { Text(it, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = systemAccent()) }
+    }
+}
+
+// ---------- Contact card ----------
+
+@Composable
+fun ContactCard(id: Long, back: () -> Unit) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val ctx = LocalContext.current
+    val c = LocalIos.current
+    val scope = rememberCoroutineScope()
+    var d by remember { mutableStateOf<ContactDetail?>(null) }
+    var gone by remember { mutableStateOf(false) }
+    var blockedNow by remember { mutableStateOf(false) }
+    var pickNumber by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(id, store.contactsVersion) {
+        val r = withContext(Dispatchers.IO) { ContactsRepo.detail(ctx, id) }
+        if (r == null) gone = true else d = r
+        blockedNow = withContext(Dispatchers.IO) { r?.phones?.any { Blocked.isBlocked(ctx, it.value) } == true }
+    }
+    if (gone) { LaunchedEffect(Unit) { back() }; return }
+    val x = d ?: return
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back) { GlassPill("Edit") { app.push(Route.EditContact(id)) } }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar(x.name, x.photo, 110.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(x.name, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+            listOfNotNull(x.jobTitle, x.company).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                Text(it, fontSize = 15.sp, color = c.secondary)
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val first = x.phones.firstOrNull()?.value
+                val mail = x.emails.firstOrNull()?.value
+                QuickAction(PhoneIcons.Message, "message", first != null, Modifier.weight(1f)) { first?.let { sms(ctx, it) } }
+                QuickAction(PhoneIcons.Handset, "call", first != null, Modifier.weight(1f)) {
+                    if (x.phones.size > 1) pickNumber = "call" else first?.let { Dialer.call(ctx, it) }
+                }
+                QuickAction(PhoneIcons.Mail, "mail", mail != null, Modifier.weight(1f)) { mail?.let { email(ctx, it) } }
+            }
+            Spacer(Modifier.height(16.dp))
+            if (x.phones.isNotEmpty()) {
+                GroupCard {
+                    x.phones.forEachIndexed { i, p ->
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            LabeledRow(p.label, Dialer.format(ctx, p.value), systemAccent(), last = i == x.phones.lastIndex, onLongClick = { menu = true }) {
+                                Dialer.call(ctx, p.value)
+                            }
+                            IosMenu(menu, { menu = false }, numberMenu(ctx, p.value))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            if (x.emails.isNotEmpty() || x.addresses.isNotEmpty() || x.birthday != null) {
+                GroupCard {
+                    val rows = ArrayList<@Composable (Boolean) -> Unit>()
+                    x.emails.forEach { e -> rows += { last -> LabeledRow(e.label, e.value, systemAccent(), last) { email(ctx, e.value) } } }
+                    x.addresses.forEach { a -> rows += { last -> LabeledRow(a.label, a.value, last = last) { map(ctx, a.value) } } }
+                    x.birthday?.let { b -> rows += { last -> LabeledRow("birthday", birthdayText(b), last = last) } }
+                    rows.forEachIndexed { i, r -> r(i == rows.lastIndex) }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            GroupCard {
+                if (x.phones.isNotEmpty()) SimpleRow("Send Message", systemAccent()) { if (x.phones.size > 1) pickNumber = "sms" else sms(ctx, x.phones[0].value) }
+                SimpleRow("Share Contact", systemAccent()) { share(ctx, x) }
+                SimpleRow(if (x.starred) "Remove from Favorites" else "Add to Favorites", systemAccent(), last = x.phones.isEmpty()) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { ContactsRepo.setStarred(ctx, x.id, !x.starred) }
+                        store.reloadContacts()
+                    }
+                }
+                if (x.phones.isNotEmpty() && Blocked.supported(ctx)) {
+                    SimpleRow(if (blockedNow) "Unblock this Caller" else "Block this Caller", c.red, last = true) {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                x.phones.forEach { if (blockedNow) Blocked.unblock(ctx, it.value) else Blocked.block(ctx, it.value) }
+                            }
+                            blockedNow = !blockedNow
+                            app.toast(if (blockedNow) "Calls from ${x.name} will be blocked" else "${x.name} is unblocked")
+                        }
+                    }
+                }
+            }
+            if (x.accounts.isNotEmpty()) {
+                Text(
+                    "Saved in " + x.accounts.joinToString(", ") { if (it.type == "com.google") "Google (${it.name})" else it.label },
+                    fontSize = 13.sp, color = c.secondary, modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+    pickNumber?.let { what ->
+        ActionSheet(null, x.phones.map { p ->
+            MenuAction("${p.label}  ${Dialer.format(ctx, p.value)}", null) { if (what == "call") Dialer.call(ctx, p.value) else sms(ctx, p.value) }
+        }) { pickNumber = null }
+    }
+}
+
+@Composable
+private fun QuickAction(icon: ImageVector, label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalIos.current
+    val col = if (enabled) systemAccent() else c.tertiary
+    Column(
+        modifier.height(62.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) c.card else Color.White).tap(enabled = enabled, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, tint = col, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, fontSize = 12.sp, color = col)
+    }
+}
+
+@Composable
+fun SimpleRow(title: String, color: Color, last: Boolean = false, onClick: () -> Unit) {
+    Column {
+        Text(title, fontSize = 17.sp, color = color, modifier = Modifier.fillMaxWidth().tap(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp))
+        if (!last) Divider()
+    }
+}
+
+fun numberMenu(ctx: Context, number: String): List<MenuAction> = listOf(
+    MenuAction("Call", PhoneIcons.Handset) { Dialer.call(ctx, number) },
+    MenuAction("Message", PhoneIcons.Message) { sms(ctx, number) },
+    MenuAction("Copy", IosIcons.Copy) {
+        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Number", number))
+    },
+)
+
+fun sms(ctx: Context, number: String) {
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))) }
+        .onFailure { android.widget.Toast.makeText(ctx, "No messaging app found.", android.widget.Toast.LENGTH_SHORT).show() }
+}
+
+private fun email(ctx: Context, to: String) {
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", to, null))) }
+}
+
+private fun map(ctx: Context, address: String) {
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(address)))) }
+}
+
+private fun share(ctx: Context, d: ContactDetail) {
+    val f = ContactsRepo.vcard(ctx, d.lookupKey, d.name) ?: return
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", f)
+    val send = Intent(Intent.ACTION_SEND).setType("text/x-vcard").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { ctx.startActivity(Intent.createChooser(send, "Share Contact")) }
+}
+
+/** "1990-05-14" → "14 May 1990"; "--05-14" (no year) → "14 May". */
+fun birthdayText(raw: String): String {
+    val m = Regex("^(\\d{4}|-)-?(\\d{2})-(\\d{2})").find(raw.trim()) ?: return raw
+    val (y, mo, d) = m.destructured
+    val months = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+    val month = months.getOrNull(mo.toInt() - 1) ?: return raw
+    return "${d.toInt()} $month" + if (y.length == 4) " $y" else ""
+}
+
+// ---------- Editor ----------
+
+@Composable
+fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val ctx = LocalContext.current
+    val c = LocalIos.current
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(id == null) }
+    var rawId by remember { mutableStateOf<Long?>(null) }
+    var lookup by remember { mutableStateOf("") }
+    var given by remember { mutableStateOf("") }
+    var family by remember { mutableStateOf("") }
+    var company by remember { mutableStateOf("") }
+    var birthday by remember { mutableStateOf("") }
+    val phones = remember { mutableStateListOf<Labeled>() }
+    val emails = remember { mutableStateListOf<Labeled>() }
+    val addresses = remember { mutableStateListOf<Labeled>() }
+    val accounts = remember { ContactsRepo.writableAccounts(ctx) }
+    var account by remember { mutableStateOf(accounts.firstOrNull { it.type == "com.google" } ?: accounts.first()) }
+    var accountMenu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(id) {
+        if (id != null) {
+            val d = withContext(Dispatchers.IO) { ContactsRepo.detail(ctx, id) }
+            if (d != null) {
+                rawId = d.editRawId
+                lookup = d.lookupKey
+                given = d.given.ifEmpty { if (d.family.isEmpty()) d.name else "" }
+                family = d.family
+                company = d.company.orEmpty()
+                birthday = d.birthday.orEmpty()
+                phones += d.phones; emails += d.emails; addresses += d.addresses
+            }
+        }
+        if (addNumber != null && phones.none { Numbers.same(it.value, addNumber) }) phones += Labeled(addNumber, "mobile", PhoneTypes[0].first)
+        loaded = true
+    }
+    val canSave = loaded && !saving && (given.isNotBlank() || family.isNotBlank() || company.isNotBlank() || phones.any { it.value.isNotBlank() } || emails.any { it.value.isNotBlank() })
+
+    Column(Modifier.fillMaxSize().background(if (c.dark) Color.Black else Color(0xFFF2F2F7))) {
+        Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp).height(52.dp)) {
+            if (id == null) Text("New Contact", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.label, modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.CenterStart)) { GlassPill("Cancel", onClick = back) }
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                GlassPill("Done", color = if (canSave) systemAccent() else null, enabled = canSave) {
+                    saving = true
+                    scope.launch {
+                        val edit = ContactEdit(given, family, company, phones.toList(), emails.toList(), addresses.toList(), birthday)
+                        val newId = withContext(Dispatchers.IO) { ContactsRepo.save(ctx, edit, if (id == null) null else rawId, account) }
+                        saving = false
+                        if (newId == null) { app.toast("Couldn't save the contact."); return@launch }
+                        store.reloadContacts()
+                        back()
+                        if (id == null) app.push(Route.Contact(newId))
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar("$given $family".trim().ifEmpty { null }, null, 110.dp)
+            Spacer(Modifier.height(20.dp))
+            GroupCard {
+                Field(given, { given = it }, "First name")
+                Divider()
+                Field(family, { family = it }, "Last name")
+                Divider()
+                Field(company, { company = it }, "Company")
+            }
+            Spacer(Modifier.height(20.dp))
+            MultiField(phones, "phone", PhoneTypes, KeyboardType.Phone)
+            Spacer(Modifier.height(20.dp))
+            MultiField(emails, "email", EmailTypes, KeyboardType.Email)
+            Spacer(Modifier.height(20.dp))
+            MultiField(addresses, "address", AddressTypes, KeyboardType.Text)
+            Spacer(Modifier.height(20.dp))
+            GroupCard {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("birthday", fontSize = 15.sp, color = c.label, modifier = Modifier.width(90.dp))
+                    Box(Modifier.weight(1f).tap { pickDate(ctx, birthday) { birthday = it } }.padding(vertical = 14.dp)) {
+                        Text(if (birthday.isBlank()) "Add birthday" else birthdayText(birthday), fontSize = 17.sp, color = if (birthday.isBlank()) c.secondary else c.label)
+                    }
+                    if (birthday.isNotBlank()) Icon(PhoneIcons.Close, null, tint = c.secondary, modifier = Modifier.size(18.dp).tap { birthday = "" })
+                }
+            }
+            if (id == null && accounts.size > 1) {
+                Spacer(Modifier.height(20.dp))
+                GroupCard {
+                    Box {
+                        Row(Modifier.fillMaxWidth().tap { accountMenu = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Save to", fontSize = 17.sp, color = c.label, modifier = Modifier.weight(1f))
+                            Text(account.label, fontSize = 17.sp, color = c.secondary, maxLines = 1)
+                        }
+                        IosMenu(accountMenu, { accountMenu = false }, accounts.map { a -> MenuAction(a.label, null, checked = a == account) { account = a } })
+                    }
+                }
+            }
+            if (id != null) {
+                Spacer(Modifier.height(30.dp))
+                GroupCard { SimpleRow("Delete Contact", c.red, last = true) { confirmDelete = true } }
+            }
+        }
+    }
+    if (confirmDelete && id != null) {
+        ConfirmDialog("Delete Contact?", "This contact will be deleted from all your accounts.", "Delete Contact", onDismiss = { confirmDelete = false }) {
+            confirmDelete = false
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { ContactsRepo.delete(ctx, id, lookup) }
+                if (!ok) { app.toast("Couldn't delete the contact."); return@launch }
+                store.reloadContacts()
+                // Close the editor and the card underneath it.
+                val idx = app.stack.indexOfFirst { (it.route as? Route.Contact)?.id == id }
+                if (idx >= 0) app.popTo(idx) else back()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Field(value: String, onChange: (String) -> Unit, placeholder: String, type: KeyboardType = KeyboardType.Text, modifier: Modifier = Modifier) {
+    val c = LocalIos.current
+    Box(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp)) {
+        if (value.isEmpty()) Text(placeholder, fontSize = 17.sp, color = c.secondary)
+        BasicTextField(
+            value, onChange, singleLine = type != KeyboardType.Text || placeholder != "address",
+            textStyle = TextStyle(fontSize = 17.sp, color = c.label), cursorBrush = SolidColor(systemAccent()),
+            keyboardOptions = KeyboardOptions(keyboardType = type), modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun MultiField(items: MutableList<Labeled>, what: String, types: List<Pair<Int, String>>, kb: KeyboardType) {
+    val c = LocalIos.current
+    GroupCard {
+        items.forEachIndexed { i, item ->
+            var menu by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape).background(c.red).tap { items.removeAt(i) },
+                    contentAlignment = Alignment.Center,
+                ) { Box(Modifier.size(10.dp, 2.dp).background(Color.White)) }
+                Spacer(Modifier.width(10.dp))
+                Box {
+                    Row(Modifier.width(92.dp).tap { menu = true }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.label, fontSize = 15.sp, color = systemAccent(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                        Icon(IosIcons.ChevronRight, null, tint = c.tertiary, modifier = Modifier.size(12.dp))
+                    }
+                    IosMenu(menu, { menu = false }, types.map { (t, l) -> MenuAction(l, null, checked = t == item.type) { items[i] = item.copy(type = t, label = l, custom = null) } })
+                }
+                Field(item.value, { items[i] = item.copy(value = it) }, what, kb, Modifier.weight(1f))
+            }
+            Divider(44.dp)
+        }
+        Row(
+            Modifier.fillMaxWidth().tap { items += Labeled("", types[0].second, types[0].first) }.padding(horizontal = 12.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(CallGreen), contentAlignment = Alignment.Center) {
+                Icon(PhoneIcons.Plus, null, tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text("add $what", fontSize = 17.sp, color = c.label)
+        }
+    }
+}
+
+private fun pickDate(ctx: Context, current: String, done: (String) -> Unit) {
+    val cal = java.util.Calendar.getInstance()
+    Regex("^(\\d{4})-(\\d{2})-(\\d{2})").find(current)?.destructured?.let { (y, m, d) -> cal.set(y.toInt(), m.toInt() - 1, d.toInt()) }
+    android.app.DatePickerDialog(ctx, { _, y, m, d -> done("%04d-%02d-%02d".format(y, m + 1, d)) },
+        cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+}
+
+// ---------- Pick a contact ----------
+
+@Composable
+fun PickContactScreen(purpose: PickPurpose, back: () -> Unit) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    val shown = remember(store.contacts, query) {
+        searchContacts(store.contacts, query).filter { purpose !is PickPurpose.Favorite || (!it.starred && it.numbers.isNotEmpty()) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back, if (purpose is PickPurpose.Favorite) "Add Favorite" else "Choose Contact")
+        SearchField(query, { query = it })
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            items(shown, key = { it.id }) { k ->
+                ContactRow(k) {
+                    when (purpose) {
+                        PickPurpose.Favorite -> scope.launch {
+                            withContext(Dispatchers.IO) { ContactsRepo.setStarred(ctx, k.id, true) }
+                            store.reloadContacts()
+                            back()
+                        }
+                        is PickPurpose.AddNumber -> {
+                            app.pop()
+                            app.push(Route.EditContact(k.id, purpose.number))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
