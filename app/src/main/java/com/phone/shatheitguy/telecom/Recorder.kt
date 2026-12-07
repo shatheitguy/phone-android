@@ -43,6 +43,11 @@ object Recorder {
     const val AutoPref = "recordAuto"
     /** Settings: you read the consent notice. */
     const val NoticePref = "recordNoticeSeen"
+    /**
+     * Settings: switch the call to speaker while recording through the microphone. Android never gives
+     * an app the other person's voice, so from the earpiece the microphone barely hears them.
+     */
+    const val SpeakerPref = "recordOnSpeaker"
 
     /** The call being recorded, or null. */
     var call by mutableStateOf<Call?>(null)
@@ -59,6 +64,8 @@ object Recorder {
     private var name: String = ""
     private var stamp: Long = 0L
     private var probe: Job? = null
+    /** We put the call on speaker for the recording, so we put it back afterwards. */
+    private var speakerByUs = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     /** Calls automatic recording already looked at (so stopping by hand isn't undone). */
     private val handled = HashSet<Call>()
@@ -129,6 +136,12 @@ object Recorder {
         }
         temp = f
         startedAt = SystemClock.elapsedRealtime()
+        if (!clear && AppPrefs.get(ctx).flag(SpeakerPref, true) &&
+            (Calls.audio?.route ?: android.telecom.CallAudioState.ROUTE_EARPIECE) == android.telecom.CallAudioState.ROUTE_EARPIECE
+        ) {
+            Calls.service?.route(android.telecom.CallAudioState.ROUTE_SPEAKER)
+            speakerByUs = true
+        }
         Calls.changed()
         listen(ctx, list, first, f)
         return true
@@ -205,6 +218,11 @@ object Recorder {
         temp = null
         val ok = r != null && runCatching { r.stop() }.isSuccess
         runCatching { r?.release() }
+        if (speakerByUs) {
+            speakerByUs = false
+            if (Calls.audio?.route == android.telecom.CallAudioState.ROUTE_SPEAKER)
+                Calls.service?.route(android.telecom.CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+        }
         call = null
         Calls.service?.let { CallNotifier.update(it) }
         Calls.changed()

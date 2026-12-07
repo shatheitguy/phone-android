@@ -51,6 +51,8 @@ sealed interface Route {
     data object Settings : Route
     data object BlockedList : Route
     data object Recordings : Route
+    data object CallRecording : Route
+    data object IncomingCalls : Route
 }
 
 class AppState(private val ctx: Context) {
@@ -136,6 +138,8 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
                             Route.Settings -> PhoneSettingsScreen(back)
                             Route.BlockedList -> BlockedScreen(back)
                             Route.Recordings -> RecordingsScreen(back)
+                            Route.CallRecording -> CallRecordingScreen(back)
+                            Route.IncomingCalls -> IncomingCallsScreen(back)
                         }
                     }
                 }

@@ -40,7 +40,7 @@ fun PhoneSettingsScreen(back: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     val isDefault = remember(tick) { Dialer.isDefault(ctx) }
     val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
-    var incoming by remember { mutableIntStateOf(prefs.int(CallService.PrefIncomingStyle, 1)) }
+    val incoming = remember(tick) { prefs.int(CallService.PrefIncomingStyle, 1) }
     val nm = ctx.getSystemService(NotificationManager::class.java)
     // As the default Phone app, Phone opens the call screen itself, so it doesn't need full-screen
     // notifications (Android turns them off again after each update of a sideloaded app).
@@ -77,23 +77,10 @@ fun PhoneSettingsScreen(back: () -> Unit) {
             }
         }
         item {
-            SettingsGroup(header = "Calls", footer = "Banner shows incoming calls at the top of the screen while you're in an app. Calls always fill the screen when it's locked. Turn on Full Screen on Home Screen (Usage Access) to get the full call screen when you're on the home screen too. Slide to Answer shows the iPhone slider on the lock screen instead of the Accept button; press the power button twice to decline.") {
-                listOf("Full Screen", "Banner").forEachIndexed { i, label ->
-                    SettingsRow(
-                        label, chevron = false,
-                        trailing = { if (incoming == i) Text("✓", fontSize = 17.sp, color = systemAccent()) },
-                    ) { incoming = i; prefs.putInt(CallService.PrefIncomingStyle, i) }
-                }
-                if (incoming == 1) {
-                    val homeOk = remember(tick) { com.phone.shatheitguy.telecom.HomeScreen.allowed(ctx) }
-                    SettingsRow("Full Screen on Home Screen", value = if (homeOk) "On" else "Off") {
-                        runCatching {
-                            ctx.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}")))
-                        }.onFailure { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
-                    }
-                }
-                val slide = prefs.flag(SlideToAnswerPref, true)
-                SettingsToggle("Slide to Answer When Locked", slide) { prefs.setFlag(SlideToAnswerPref, it) }
+            SettingsGroup(header = "Calls") {
+                SettingsRow("Incoming Calls", value = if (incoming == 1) "Banner" else "Full Screen") { app.push(Route.IncomingCalls) }
+                SettingsRow("Call Recording", value = recordingSummary(com.phone.shatheitguy.telecom.Recorder.autoMode(ctx).also { tick })) { app.push(Route.CallRecording) }
+                SettingsRow("Blocked Contacts", onClick = if (Blocked.supported(ctx)) ({ app.push(Route.BlockedList) }) else null)
                 SettingsRow("Calling Accounts") {
                     runCatching { ctx.startActivity(Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS)) }
                         .onFailure { runCatching { ctx.startActivity(Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)) } }
@@ -101,12 +88,6 @@ fun PhoneSettingsScreen(back: () -> Unit) {
                 SettingsRow("Call Settings", last = true) {
                     runCatching { ctx.startActivity(Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }
                 }
-            }
-        }
-        item { CallRecordingSettings(tick) }
-        item {
-            SettingsGroup(header = "Blocking", footer = if (Blocked.supported(ctx)) null else "Make Phone your default phone app to manage blocked numbers.") {
-                SettingsRow("Blocked Contacts", last = true, onClick = if (Blocked.supported(ctx)) ({ app.push(Route.BlockedList) }) else null)
             }
         }
         item {
@@ -122,19 +103,20 @@ fun PhoneSettingsScreen(back: () -> Unit) {
         item { NextcloudSettings(tick) }
         item {
             SettingsGroup(
-                header = "Layout",
-                footer = "Unified puts Favorites, recent calls and voicemail together in Calls, like iOS 27. Classic has separate Favorites, Recents and Voicemail tabs.",
+                header = "Display",
+                footer = "Unified puts Favorites, recent calls and voicemail together in Calls, like iOS 27. Classic has separate Favorites, Recents and Voicemail tabs. Rotate Screen lets Phone turn sideways with your phone.",
             ) {
+                AppearanceRow(prefs)
                 val classic = prefs.flag(AppState.ClassicLayout, false)
-                listOf("Unified", "Classic").forEachIndexed { i, label ->
-                    SettingsRow(
-                        label, chevron = false, last = i == 1,
-                        trailing = { if (classic == (i == 1)) Text("✓", fontSize = 17.sp, color = systemAccent()) },
-                    ) { prefs.setFlag(AppState.ClassicLayout, i == 1) }
-                }
+                var layoutMenu by remember { mutableStateOf(false) }
+                SettingsRow("Layout", value = if (classic) "Classic" else "Unified") { layoutMenu = true }
+                if (layoutMenu) ActionSheet("Layout", listOf(
+                    MenuAction("Unified", null, checked = !classic) { prefs.setFlag(AppState.ClassicLayout, false) },
+                    MenuAction("Classic", null, checked = classic) { prefs.setFlag(AppState.ClassicLayout, true) },
+                )) { layoutMenu = false }
+                RotateToggle(prefs)
             }
         }
-        item { SettingsGroup(header = "Appearance", footer = "Rotate Screen lets Phone turn sideways with your phone. Off, it stays upright.") { AppearanceRow(prefs); RotateToggle(prefs) } }
         item { AppLockSettings("Phone") }
         commonSettings("Phone", prefs)
         item {
@@ -254,5 +236,44 @@ private fun NextcloudSettings(tick: Int) {
             when { !installed -> "Get DAVx5"; list.isEmpty() -> "Set Up in DAVx5"; else -> "Open DAVx5" },
             titleColor = systemAccent(), last = true,
         ) { Nextcloud.open(ctx) }
+    }
+}
+
+
+/** Settings ▸ Incoming Calls: how a call shows up, and the lock screen slider. */
+@Composable
+fun IncomingCallsScreen(back: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = AppPrefs.get(ctx)
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1500); tick++ } }
+    var incoming by remember { mutableIntStateOf(prefs.int(CallService.PrefIncomingStyle, 1)) }
+    SettingsPage("Incoming Calls", back) {
+        item {
+            SettingsGroup(
+                footer = "Banner shows incoming calls at the top of the screen while you're in an app. Calls always fill the screen when the phone is locked." +
+                    if (incoming == 1) " Full Screen on Home Screen (Usage Access) shows the full call screen when you're on the home screen too." else "",
+            ) {
+                listOf("Full Screen", "Banner").forEachIndexed { i, label ->
+                    SettingsRow(
+                        label, chevron = false, last = i == 1 && incoming != 1,
+                        trailing = { if (incoming == i) Text("✓", fontSize = 17.sp, color = systemAccent()) },
+                    ) { incoming = i; prefs.putInt(CallService.PrefIncomingStyle, i) }
+                }
+                if (incoming == 1) {
+                    val homeOk = remember(tick) { com.phone.shatheitguy.telecom.HomeScreen.allowed(ctx) }
+                    SettingsRow("Full Screen on Home Screen", value = if (homeOk) "On" else "Off", last = true) {
+                        runCatching {
+                            ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+                        }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroup(footer = "Shows the iPhone slider on the lock screen instead of the Accept button. Press the power button twice to decline.") {
+                SettingsToggle("Slide to Answer When Locked", prefs.flag(SlideToAnswerPref, true), last = true) { prefs.setFlag(SlideToAnswerPref, it) }
+            }
+        }
     }
 }

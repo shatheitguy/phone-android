@@ -43,7 +43,7 @@ _Automatic or one tap, like iPhone._
 - Record calls automatically: all calls, only unknown callers, or only contacts
 - Recordings are saved in the phone's **Recordings/Call** folder (also in Files), and show on the call in Recents, on the contact card and in Settings ▸ Recordings, with play, share and delete
 - **Clear, both sides** on a rooted phone: install `PhoneRecorder-Magisk.zip` from the release in Magisk and reboot. Phone becomes a system app that records the call itself. Keep updating Phone as usual.
-- Without root, Phone records through the microphone: you clearly, the other person best on speaker. Turn on **Recording Helper** in Settings so Android doesn't mute it (on Android 13+, first allow restricted settings in Phone's App info).
+- Without root, Phone records through the microphone and puts the call on speaker while recording, so the other person is heard too (Settings ▸ Call Recording ▸ Speaker While Recording). Turning recording on walks you through Recording Helper, which stops Android muting the microphone during calls (on Android 13+, first allow restricted settings in Phone's App info).
 
 > Recording a call without the other person's consent is illegal in many places. Always tell them.
 

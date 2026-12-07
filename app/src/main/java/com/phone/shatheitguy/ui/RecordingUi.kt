@@ -156,50 +156,83 @@ fun RecordingsScreen(back: () -> Unit) {
     open?.let { r -> RecordingPlayer(r, title(r)) { open = null } }
 }
 
-/** Settings ▸ Call Recording. */
+/** How automatic recording is set, for the Settings row. */
+fun recordingSummary(mode: Int) = when (mode) { 1 -> "All Calls"; 2 -> "Unknown Callers"; 3 -> "Contacts"; else -> "Off" }
+
+/**
+ * Settings ▸ Call Recording. Turning recording on also sets up Recording Helper (Android only lets you
+ * switch an accessibility service on yourself), so there's no separate option for it.
+ */
 @Composable
-fun CallRecordingSettings(tick: Int) {
+fun CallRecordingScreen(back: () -> Unit) {
     val ctx = LocalContext.current
     val app = LocalApp.current
     val c = LocalIos.current
     val prefs = AppPrefs.get(ctx)
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
     var mode by remember { mutableIntStateOf(Recorder.autoMode(ctx)) }
     var notice by remember { mutableStateOf<Int?>(null) }
     var showHelper by remember { mutableStateOf(false) }
+    val clear = remember(tick) { Recorder.canRecordClearly(ctx) }
+    val helper = remember(tick) { RecordHelperState.on(ctx) }
+    val list = rememberRecordings()
+    fun setUpHelper() { if (!clear && !RecordHelperState.on(ctx) && !RecordHelperState.tryEnable(ctx)) showHelper = true }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (!ok) { mode = 0; prefs.putInt(Recorder.AutoPref, 0); app.toast("Phone needs the microphone to record calls.") }
+        else setUpHelper()
     }
     fun choose(m: Int) {
         if (m != 0 && !prefs.flag(Recorder.NoticePref, false)) { notice = m; return }
+        val wasOff = mode == 0
         mode = m; prefs.putInt(Recorder.AutoPref, m)
-        if (m != 0 && !Recorder.canRecord(ctx)) mic.launch(Manifest.permission.RECORD_AUDIO)
+        if (m == 0) return
+        if (!Recorder.canRecord(ctx)) mic.launch(Manifest.permission.RECORD_AUDIO)
+        else if (wasOff) setUpHelper()
     }
-    val clear = remember(tick) { Recorder.canRecordClearly(ctx) }
-    val helper = remember(tick) { RecordHelperState.on(ctx) }
-    SettingsGroup(
-        header = "Call Recording",
-        footer = if (clear) "Phone is installed as a system app, so it records both sides of the call clearly."
-        else "Phone records through the microphone: you clearly, the other person best on speaker. Without Recording Helper, Android gives Phone only silence during calls, so turn it on. Recordings are saved in the Recordings/Call folder. For clear recordings of both sides on a rooted phone, install the Phone Recorder Magisk module from the Phone website.",
-    ) {
-        SettingsToggle("Record Calls Automatically", mode != 0) { on -> choose(if (on) 1 else 0) }
-        if (mode != 0) {
-            listOf(1 to "All Calls", 2 to "Unknown Callers", 3 to "Contacts").forEach { (m, label) ->
-                SettingsRow(
-                    label, chevron = false,
-                    trailing = { if (mode == m) Text("✓", fontSize = 17.sp, color = systemAccent()) },
-                ) { choose(m) }
+    SettingsPage("Call Recording", back) {
+        if (mode != 0 && !clear && !helper) item {
+            SettingsGroup(footer = "During a call Android gives Phone only silence until Recording Helper is on.") {
+                SettingsRow("Finish Setting Up Recording", titleColor = c.red, last = true) { showHelper = true }
             }
         }
-        SettingsRow("Recording Quality", value = if (clear) "Both Sides" else "Microphone", chevron = false, onClick = null)
-        if (!clear) SettingsRow("Recording Helper", value = if (helper) "On" else "Off", titleColor = if (helper) null else c.red) { showHelper = true }
-        SettingsRow("Recordings", last = true) { app.push(Route.Recordings) }
+        item {
+            SettingsGroup(
+                footer = "Tap Record on the call screen to record any call. Turn this on to record calls by themselves." +
+                    if (mode != 0) "" else " In many places, including the UAE, you need the other person's consent.",
+            ) {
+                SettingsToggle("Record Calls Automatically", mode != 0, last = mode == 0) { on -> choose(if (on) 1 else 0) }
+                if (mode != 0) {
+                    listOf(1 to "All Calls", 2 to "Unknown Callers", 3 to "Contacts").forEachIndexed { i, (m, label) ->
+                        SettingsRow(
+                            label, chevron = false, last = i == 2,
+                            trailing = { if (mode == m) Text("✓", fontSize = 17.sp, color = systemAccent()) },
+                        ) { choose(m) }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroup(
+                footer = if (clear) "Phone is installed as a system app, so it records both sides of the call clearly. Recordings are saved in the Recordings/Call folder, also in Files."
+                else "Phone records through the microphone: you clearly, the other person best on speaker. Recordings are saved in the Recordings/Call folder, also in Files. On a rooted phone, the Phone Recorder Magisk module records both sides clearly.",
+            ) {
+                SettingsRow("Recordings", value = if (list.isEmpty()) null else list.size.toString()) { app.push(Route.Recordings) }
+                SettingsRow("Quality", value = if (clear) "Both Sides" else "Microphone", chevron = false, last = true, onClick = null)
+            }
+        }
+        if (!clear) item {
+            SettingsGroup(footer = "Android never gives an app the other person's voice, so Phone records it through the microphone. On speaker the microphone hears them clearly; from the earpiece it can't. The call goes back to the earpiece when recording stops.") {
+                SettingsToggle("Speaker While Recording", prefs.flag(Recorder.SpeakerPref, true), last = true) { prefs.setFlag(Recorder.SpeakerPref, it) }
+            }
+        }
     }
     if (showHelper) RecordHelperDialog { showHelper = false }
-        notice?.let { m ->
+    notice?.let { m ->
         ConfirmDialog(
             "Recording Calls",
             "In many places, including the UAE, you need the other person's consent before recording a call. Tell them the call is being recorded.",
-            "I Understand", onDismiss = { notice = null },
+            "I Understand", destructive = false, onDismiss = { notice = null },
         ) {
             notice = null
             prefs.setFlag(Recorder.NoticePref, true)
@@ -214,6 +247,23 @@ object RecordHelperState {
         val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         val me = android.content.ComponentName(ctx, com.phone.shatheitguy.telecom.RecordHelper::class.java)
         return enabled.split(':').any { android.content.ComponentName.unflattenFromString(it) == me }
+    }
+
+    /**
+     * Turns the helper on by itself when Phone has been allowed to change secure settings (granted once
+     * from a computer: adb shell pm grant com.phone.shatheitguy android.permission.WRITE_SECURE_SETTINGS).
+     */
+    fun tryEnable(ctx: android.content.Context): Boolean {
+        if (ctx.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        return runCatching {
+            val cr = ctx.contentResolver
+            val me = android.content.ComponentName(ctx, com.phone.shatheitguy.telecom.RecordHelper::class.java).flattenToString()
+            val now = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            val list = now.split(':').filter { it.isNotBlank() && it != me } + me
+            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, list.joinToString(":"))
+            Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            on(ctx)
+        }.getOrDefault(false)
     }
 }
 
