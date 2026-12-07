@@ -62,16 +62,31 @@ object CallNotifier {
         ctx.getSystemService(NotificationManager::class.java)?.cancel(Id)
     }
 
-    fun update(ctx: Context) {
-        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+    /**
+     * Shows the call notification. Android only accepts the call style (big Answer / Hang Up
+     * buttons) from a foreground service, so the call service runs in the foreground while there
+     * are calls. If Android still says no, a plain notification with the same buttons goes up.
+     */
+    fun update(service: android.app.Service) {
+        val nm = service.getSystemService(NotificationManager::class.java) ?: return
         val ringing = Calls.ringing
         val primary = Calls.primary
-        val n = when {
-            ringing != null -> incoming(ctx, ringing)
-            primary != null -> ongoing(ctx, primary)
-            else -> { nm.cancel(Id); return }
+        if (ringing == null && primary == null) {
+            runCatching { service.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE) }
+            nm.cancel(Id)
+            return
         }
-        runCatching { nm.notify(Id, n) }
+        fun build(plain: Boolean) = if (ringing != null) incoming(service, ringing, plain) else ongoing(service, primary!!, plain)
+        val fg = runCatching {
+            val n = build(plain = false)
+            if (Build.VERSION.SDK_INT >= 30) service.startForeground(Id, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+            else service.startForeground(Id, n)
+        }.isSuccess
+        if (!fg) {
+            runCatching { nm.notify(Id, build(plain = false)) }.onFailure {
+                runCatching { nm.notify(Id, build(plain = true)) }
+            }
+        }
     }
 
     private fun screen(ctx: Context, answer: Boolean): PendingIntent {
@@ -91,7 +106,7 @@ object CallNotifier {
         return b.build()
     }
 
-    private fun incoming(ctx: Context, call: Call): Notification {
+    private fun incoming(ctx: Context, call: Call, plain: Boolean): Notification {
         val full = screen(ctx, answer = false)
         val answer = screen(ctx, answer = true)
         val decline = broadcast(ctx, ActionDecline)
@@ -106,7 +121,7 @@ object CallNotifier {
             .setContentIntent(full)
             .setColor(0xFF34C759.toInt())
         b.setFullScreenIntent(full, true)
-        if (Build.VERSION.SDK_INT >= 31) {
+        if (Build.VERSION.SDK_INT >= 31 && !plain) {
             b.setStyle(Notification.CallStyle.forIncomingCall(person(ctx, call), decline, answer))
         } else {
             b.addAction(Notification.Action.Builder(null, "Decline", decline).build())
@@ -115,7 +130,7 @@ object CallNotifier {
         return b.build()
     }
 
-    private fun ongoing(ctx: Context, call: Call): Notification {
+    private fun ongoing(ctx: Context, call: Call, plain: Boolean): Notification {
         val st = call.stateOf()
         val text = when (st) {
             Call.STATE_DIALING, Call.STATE_CONNECTING, Call.STATE_NEW -> "Calling…"
@@ -133,14 +148,14 @@ object CallNotifier {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(screen(ctx, answer = false))
             .setColor(0xFF34C759.toInt())
-        // Mute and Speaker too, so the island (and the notification) can work the call.
+        // Mute and Speaker too, so the call can be worked from the notification.
         if (st == Call.STATE_ACTIVE || st == Call.STATE_HOLDING) {
             val muted = Calls.audio?.isMuted == true
             val speaker = Calls.audio?.route == android.telecom.CallAudioState.ROUTE_SPEAKER
             b.addAction(Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", broadcast(ctx, ActionMute)).build())
             b.addAction(Notification.Action.Builder(null, if (speaker) "Speaker Off" else "Speaker", broadcast(ctx, ActionSpeaker)).build())
         }
-        if (Build.VERSION.SDK_INT >= 31) {
+        if (Build.VERSION.SDK_INT >= 31 && !plain) {
             b.setStyle(Notification.CallStyle.forOngoingCall(person(ctx, call), broadcast(ctx, ActionHangUp)))
         } else {
             b.addAction(Notification.Action.Builder(null, "Hang Up", broadcast(ctx, ActionHangUp)).build())

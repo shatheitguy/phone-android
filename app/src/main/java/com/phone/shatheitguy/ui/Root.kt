@@ -106,7 +106,13 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
     CompositionLocalProvider(LocalApp provides app, LocalStore provides store, LocalUpdates provides updates) {
         val c = LocalIos.current
         BackHandler(enabled = app.stack.isEmpty() && app.tab == PhoneTab.Keypad && app.dial.isNotEmpty()) { app.dial = "" }
+        // While a call is on, the green pill sits at the top and the screen moves down under it,
+        // so it never covers the buttons in the header.
+        Calls.version
+        val inCall = Calls.primary != null
+        val callGap by androidx.compose.animation.core.animateDpAsState(if (inCall) 46.dp else 0.dp, label = "callGap")
         Box(Modifier.fillMaxSize().background(c.bg)) {
+          Box(Modifier.fillMaxSize().padding(top = callGap)) {
             when (app.tab) {
                 PhoneTab.Calls -> CallsScreen()
                 PhoneTab.Search -> SearchScreen()
@@ -131,6 +137,7 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
                     }
                 }
             }
+          }
             ReturnToCall(Modifier.align(Alignment.TopCenter))
             AutoUpdatePrompt("Phone")
             MoveFromOldApp()
