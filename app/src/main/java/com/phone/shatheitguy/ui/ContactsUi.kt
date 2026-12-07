@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -88,15 +89,34 @@ fun ContactsScreen() {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val myName = remember(store.contactsVersion) { if (store.canContacts) ContactsRepo.profileName(ctx) else null }
+    // Select: tap circles, or drag down them like iPhone; then Share or Delete.
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<Long>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val targets = rememberDragSelectTargets()
+    val order = remember(sections) { sections.values.flatten().map { it.id } }
+    fun endSelect() { selecting = false; picked = emptySet() }
+    androidx.activity.compose.BackHandler(enabled = selecting) { endSelect() }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            LargeTitle(if (filter == null) "Contacts" else filter.label) {
+            val title = when {
+                selecting && picked.isNotEmpty() -> "${picked.size} Selected"
+                selecting -> "Select Contacts"
+                filter == null -> "Contacts"
+                else -> filter.label
+            }
+            LargeTitle(title) {
+                if (selecting) {
+                    GlassPill("Done", color = systemAccent()) { endSelect() }
+                    return@LargeTitle
+                }
                 Box {
                     GlassCircle(IosIcons.More) { menu = true }
                     val updateAction = rememberUpdateAction()
                     IosMenu(menu, { menu = false }, buildList {
-                        add(MenuAction("All Contacts", PhoneIcons.People, checked = filter == null) { ContactFilter.account = null })
+                        add(MenuAction("Select", IosIcons.Check) { selecting = true; picked = emptySet() })
+                        add(MenuAction("All Contacts", PhoneIcons.People, checked = filter == null, divider = true) { ContactFilter.account = null })
                         accounts.forEach { a -> add(MenuAction(a.label, null, checked = filter == a) { ContactFilter.account = a }) }
                         add(MenuAction("Settings", IosIcons.Sliders, divider = true) { app.push(Route.Settings) })
                         add(updateAction)
@@ -110,7 +130,11 @@ fun ContactsScreen() {
                 EmptyState("No Access to Contacts", "Allow Phone to read your contacts to see them here.", "Allow Access") { openAppSettings(ctx) }
                 return@Column
             }
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarSpace + 20.dp)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().dragToSelect(selecting, listState, targets, order, picked, { picked = it }),
+                contentPadding = PaddingValues(bottom = TabBarSpace + if (selecting) 90.dp else 20.dp),
+            ) {
                 if (myName != null && query.isEmpty()) {
                     item(key = "me") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -132,7 +156,11 @@ fun ContactsScreen() {
                         )
                     }
                     items(list, key = { it.id }) { k ->
-                        ContactRow(k) { app.push(Route.Contact(k.id)) }
+                        if (selecting) {
+                            ContactRow(k, modifier = Modifier.selectTarget(targets, k.id), select = k.id in picked) {
+                                picked = if (k.id in picked) picked - k.id else picked + k.id
+                            }
+                        } else ContactRow(k) { app.push(Route.Contact(k.id)) }
                     }
                 }
                 item(key = "count") {
@@ -144,7 +172,39 @@ fun ContactsScreen() {
                 if (shown.isEmpty() && query.isNotEmpty()) item { EmptyState("No Results", "No contacts match “$query”.") }
             }
         }
-        if (query.isEmpty() && sections.size > 4) {
+        if (selecting) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = TabBarSpace - 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val on = picked.isNotEmpty()
+                GlassPill("Share", enabled = on) {
+                    val keys = store.contacts.filter { it.id in picked }.map { it.lookupKey }
+                    scope.launch {
+                        val f = withContext(Dispatchers.IO) { ContactsRepo.vcards(ctx, keys) }
+                        if (f == null) app.toast("Couldn't share these contacts.") else shareFile(ctx, f, "Share Contacts")
+                    }
+                }
+                GlassPill("Delete", color = c.red, enabled = on) { confirmDelete = true }
+            }
+        }
+        if (confirmDelete) {
+            val n = picked.size
+            ConfirmDialog(
+                if (n == 1) "Delete Contact?" else "Delete $n Contacts?",
+                "They'll be removed from this phone and from every account they sync to.",
+                "Delete", onDismiss = { confirmDelete = false },
+            ) {
+                confirmDelete = false
+                val gone = store.contacts.filter { it.id in picked }
+                scope.launch {
+                    withContext(Dispatchers.IO) { gone.forEach { ContactsRepo.delete(ctx, it.id, it.lookupKey) } }
+                    store.reloadContacts()
+                    endSelect()
+                }
+            }
+        }
+        if (!selecting && query.isEmpty() && sections.size > 4) {
             val letters = sections.keys.toList()
             AlphabetIndex(letters, Modifier.align(Alignment.CenterEnd).padding(bottom = TabBarSpace / 2)) { l ->
                 var idx = (if (myName != null) 1 else 0)
@@ -156,10 +216,20 @@ fun ContactsScreen() {
 }
 
 @Composable
-fun ContactRow(k: ContactSummary, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun ContactRow(
+    k: ContactSummary,
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    select: Boolean? = null,
+    onClick: () -> Unit,
+) {
     val c = LocalIos.current
-    Column(Modifier.fillMaxWidth().tap(onClick = onClick)) {
+    Column(modifier.fillMaxWidth().tap(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().height(46.dp).padding(start = 16.dp, end = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (select != null) {
+                SelectCircle(select)
+                Spacer(Modifier.width(14.dp))
+            }
             Avatar(k.name, k.photo, 32.dp)
             Spacer(Modifier.width(12.dp))
             Text(k.name, fontSize = 17.sp, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -563,4 +633,24 @@ fun PickContactScreen(purpose: PickPurpose, back: () -> Unit) {
             }
         }
     }
+}
+
+
+private fun shareFile(ctx: Context, f: java.io.File, title: String) {
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", f)
+    val send = Intent(Intent.ACTION_SEND).setType("text/x-vcard").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { ctx.startActivity(Intent.createChooser(send, title)) }
+}
+
+/** The round iOS selection circle: empty, or filled with the accent colour and a tick. */
+@Composable
+fun SelectCircle(on: Boolean) {
+    val c = LocalIos.current
+    Box(
+        Modifier.size(24.dp).clip(CircleShape)
+            .background(if (on) systemAccent() else Color.Transparent)
+            .border(1.5.dp, if (on) Color.Transparent else c.tertiary, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { if (on) Icon(IosIcons.Check, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
 }

@@ -121,7 +121,7 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 <summary><b>Project layout</b></summary>
 
 ```
-app/src/main/java/com/photos/phone/
+app/src/main/java/com/phone/shatheitguy/
 ├── MainActivity.kt          Tabs; opens the keypad for tel: links and dial requests
 ├── CallActivity.kt          Incoming and ongoing call screen, over the lock screen
 ├── CallIntentActivity.kt    "Call this number" requests from other apps

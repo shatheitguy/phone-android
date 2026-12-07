@@ -294,6 +294,17 @@ object ContactsRepo {
         f
     }.getOrNull()
 
+    /** Several contacts in one .vcf file, for sharing a selection. */
+    fun vcards(ctx: Context, lookupKeys: List<String>): File? = runCatching {
+        if (lookupKeys.isEmpty()) return null
+        val uri = Uri.withAppendedPath(Contacts.CONTENT_MULTI_VCARD_URI, Uri.encode(lookupKeys.joinToString(":")))
+        val dir = File(ctx.cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val f = File(dir, "${lookupKeys.size} Contacts.vcf")
+        ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { a -> a.createInputStream().use { i -> f.outputStream().use { i.copyTo(it) } } }
+            ?: return null
+        f
+    }.getOrNull()
+
     /** The "My Card" profile name, if one is set up. */
     fun profileName(ctx: Context): String? = runCatching {
         ctx.contentResolver.query(ContactsContract.Profile.CONTENT_URI, arrayOf(Contacts.DISPLAY_NAME_PRIMARY), null, null, null)
