@@ -81,13 +81,9 @@ fun RecordingPlayer(r: Recording, title: String, onDismiss: () -> Unit) {
     LaunchedEffect(playing) { while (playing) { pos = player?.currentPosition ?: 0; delay(200) } }
     fun mmss(ms: Int) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val behind = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val own = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-        Box(Modifier.fillMaxSize().tap(onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
+    BottomSheetDialog(onDismiss) {
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = maxOf(behind, own, 16.dp) + 8.dp)
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(8.dp)
                     .clip(RoundedCornerShape(22.dp)).background(if (c.dark) Color(0xFF2C2C2E) else Color.White)
                     .tap { }.padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -129,7 +125,6 @@ fun RecordingPlayer(r: Recording, title: String, onDismiss: () -> Unit) {
                     Icon(IosIcons.Trash, null, tint = c.red, modifier = Modifier.size(26.dp).tap { confirmDelete = true })
                 }
             }
-        }
     }
     if (confirmDelete) {
         ConfirmDialog("Delete Recording?", "This recording will be deleted.", "Delete", onDismiss = { confirmDelete = false }) {

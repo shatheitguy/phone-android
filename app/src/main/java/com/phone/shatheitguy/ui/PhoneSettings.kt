@@ -42,7 +42,9 @@ fun PhoneSettingsScreen(back: () -> Unit) {
     val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
     var incoming by remember { mutableIntStateOf(prefs.int(CallService.PrefIncomingStyle, 1)) }
     val nm = ctx.getSystemService(NotificationManager::class.java)
-    val canFullScreen = remember(tick) { Build.VERSION.SDK_INT < 34 || nm?.canUseFullScreenIntent() == true }
+    // As the default Phone app, Phone opens the call screen itself, so it doesn't need full-screen
+    // notifications (Android turns them off again after each update of a sideloaded app).
+    val canFullScreen = remember(tick, isDefault) { isDefault || Build.VERSION.SDK_INT < 34 || nm?.canUseFullScreenIntent() == true }
     val notifications = remember(tick) { nm?.areNotificationsEnabled() == true }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1500); tick++ } }
 

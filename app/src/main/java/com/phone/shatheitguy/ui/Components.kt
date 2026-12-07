@@ -457,15 +457,8 @@ fun InputDialog(title: String, initial: String, confirm: String, phone: Boolean 
 @Composable
 fun ActionSheet(title: String?, options: List<MenuAction>, onDismiss: () -> Unit) {
     val c = LocalIos.current
-    // Edge to edge, so the sheet always sits just above the navigation bar (on the call screen too)
-    // instead of sliding under it and cutting off Cancel.
-    // The navigation bar's height, measured on the screen behind (a dialog window doesn't always get it).
-    val density = LocalDensity.current
-    val behind = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val own = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-        Box(Modifier.fillMaxSize().tap(onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = maxOf(behind, own, 16.dp) + 8.dp).blockTouches()) {
+    BottomSheetDialog(onDismiss) {
+            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp).blockTouches()) {
                 val sheet = if (c.dark) Color(0xFF2C2C2E) else Color(0xFFF9F9F9)
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(sheet)) {
                     if (title != null) {
@@ -490,7 +483,23 @@ fun ActionSheet(title: String?, options: List<MenuAction>, onDismiss: () -> Unit
                     contentAlignment = Alignment.Center,
                 ) { Text("Cancel", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = systemAccent()) }
             }
+    }
+}
+
+/**
+ * A dialog pinned to the bottom of the screen, sized to its content, like an iPhone action sheet.
+ * Android lays a bottom window out above the navigation bar itself, so nothing ends up under it
+ * (on the call screen too). Tapping outside closes it.
+ */
+@Composable
+fun BottomSheetDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        SideEffect {
+            window?.setGravity(android.view.Gravity.BOTTOM)
+            window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+        Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) { content() }
     }
 }
 
