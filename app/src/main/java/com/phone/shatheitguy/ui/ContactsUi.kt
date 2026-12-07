@@ -1,5 +1,7 @@
 package com.phone.shatheitguy.ui
 
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -214,10 +216,14 @@ fun ContactsScreen() {
             }
         }
         if (!selecting && query.isEmpty() && sections.size > 4) {
-            val letters = sections.keys.toList()
-            AlphabetIndex(letters, Modifier.align(Alignment.CenterEnd).padding(bottom = TabBarSpace / 2)) { l ->
+            // Like iOS: the whole alphabet down the side. Touch or slide along it to jump; letters with
+            // no contacts go to the next one that has some.
+            val have = sections.keys.toList()
+            AlphabetIndex(AllLetters, Modifier.align(Alignment.CenterEnd).padding(bottom = TabBarSpace / 2)) { l ->
+                fun pos(x: String) = AllLetters.indexOf(x).let { if (it < 0) AllLetters.lastIndex else it }
+                val target = have.filter { pos(it) >= pos(l) }.minByOrNull { pos(it) } ?: have.maxBy { pos(it) }
                 var idx = (if (myName != null) 1 else 0)
-                for ((k, v) in sections) { if (k == l) break; idx += 1 + v.size }
+                for ((k, v) in sections) { if (k == target) break; idx += 1 + v.size }
                 scope.launch { listState.scrollToItem(idx) }
             }
         }
@@ -250,24 +256,57 @@ fun ContactRow(
 }
 
 /** The A–Z strip on the right: tap or slide to jump. */
+private val AllLetters = ('A'..'Z').map { it.toString() } + "#"
+
 @Composable
 private fun AlphabetIndex(letters: List<String>, modifier: Modifier, onLetter: (String) -> Unit) {
     var h by remember { mutableIntStateOf(1) }
     val ctx = LocalContext.current
-    var last by remember { mutableStateOf("") }
+    var current by remember { mutableStateOf<String?>(null) }
+    var touchY by remember { mutableFloatStateOf(0f) }
     fun at(y: Float) {
-        val i = ((y / h) * letters.size).toInt().coerceIn(0, letters.lastIndex)
-        val l = letters[i]
-        if (l != last) { last = l; Haptics.tick(ctx); onLetter(l) }
+        touchY = y.coerceIn(0f, h.toFloat())
+        val l = letters[((y / h) * letters.size).toInt().coerceIn(0, letters.lastIndex)]
+        if (l != current) { current = l; Haptics.tick(ctx); onLetter(l) }
     }
-    Column(
-        modifier.padding(end = 2.dp).onSizeChanged { h = it.height.coerceAtLeast(1) }
-            .pointerInput(letters) { detectTapGestures { at(it.y) } }
-            .pointerInput(letters) { detectVerticalDragGestures(onDragEnd = { last = "" }) { ch, _ -> at(ch.position.y) } }
-            .padding(horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        letters.forEach { Text(it, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = systemAccent()) }
+    Box(modifier) {
+        Column(
+            Modifier.padding(end = 2.dp).onSizeChanged { h = it.height.coerceAtLeast(1) }
+                // Answers the moment you touch it (no waiting for the finger to move), then follows the slide.
+                .pointerInput(letters) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        at(down.position.y)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull() ?: break
+                            if (!ch.pressed) break
+                            ch.consume()
+                            at(ch.position.y)
+                        }
+                        current = null
+                    }
+                }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            letters.forEach {
+                Text(
+                    it, fontSize = 11.sp, lineHeight = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (it == current) LocalIos.current.label else systemAccent(),
+                )
+            }
+        }
+        // The letter you're on, big, beside your finger.
+        current?.let { l ->
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            Box(
+                Modifier.align(Alignment.TopEnd).offset(x = (-44).dp, y = with(d) { touchY.toDp() } - 28.dp)
+                    .size(56.dp).clip(CircleShape).background(LocalIos.current.card.copy(alpha = 0.96f)),
+                contentAlignment = Alignment.Center,
+            ) { Text(l, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = LocalIos.current.label) }
+        }
     }
 }
 
