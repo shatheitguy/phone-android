@@ -106,13 +106,8 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
     CompositionLocalProvider(LocalApp provides app, LocalStore provides store, LocalUpdates provides updates) {
         val c = LocalIos.current
         BackHandler(enabled = app.stack.isEmpty() && app.tab == PhoneTab.Keypad && app.dial.isNotEmpty()) { app.dial = "" }
-        // While a call is on, the green pill sits at the top and the screen moves down under it,
-        // so it never covers the buttons in the header.
-        Calls.version
-        val inCall = Calls.primary != null
-        val callGap by androidx.compose.animation.core.animateDpAsState(if (inCall) 46.dp else 0.dp, label = "callGap")
         Box(Modifier.fillMaxSize().background(c.bg)) {
-          Box(Modifier.fillMaxSize().padding(top = callGap)) {
+          Box(Modifier.fillMaxSize()) {
             when (app.tab) {
                 PhoneTab.Calls -> CallsScreen()
                 PhoneTab.Search -> SearchScreen()
@@ -138,30 +133,8 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
                 }
             }
           }
-            ReturnToCall(Modifier.align(Alignment.TopCenter))
             AutoUpdatePrompt("Phone")
             MoveFromOldApp()
-        }
-    }
-}
-
-/** The green pill at the top while a call is going on, like iPhone. */
-@Composable
-private fun ReturnToCall(modifier: Modifier) {
-    val ctx = LocalContext.current
-    Calls.version
-    val call = Calls.primary
-    AnimatedVisibility(call != null, modifier, enter = slideInVertically { -it }, exit = slideOutVertically { -it }) {
-        val name = call?.displayName(ctx) ?: ""
-        Box(Modifier.statusBarsPadding().padding(top = 4.dp)) {
-            Row(
-                Modifier.clip(CircleShape).background(CallGreen).tap { startCallScreen(ctx) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(PhoneIcons.Handset, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Touch to return to call · $name", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            }
         }
     }
 }
