@@ -342,20 +342,6 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
         value = withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.load(ctx, id) }
     }
     var posterMenu by remember { mutableStateOf(false) }
-    // The round profile picture: tap it (or Add Photo / Edit under it) to choose or remove it.
-    var photoMenu by remember { mutableStateOf(false) }
-    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        val raw = d?.editRawId
-        if (uri != null && raw != null) scope.launch {
-            val ok = withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.setPhoto(ctx, raw, uri) }
-            if (ok) { forgetPhotos(); photoTick++; store.reloadContacts() } else app.toast("Couldn't use this picture.")
-        } else if (uri != null) app.toast("This contact can't be changed.")
-    }
-    fun choosePhoto() = pickPhoto.launch(
-        androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly),
-    )
     val pickPoster = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -386,14 +372,10 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
                         ),
                     )
                     Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Avatar(
-                            x.name, x.photo, 72.dp,
-                            Modifier.border(2.dp, Color.White, CircleShape).tap { if (x.photo != null) photoMenu = true else choosePhoto() },
-                        )
-                        Text(
-                            if (x.photo != null) "Edit" else "Add Photo", fontSize = 13.sp, color = Color.White,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 6.dp).tap { if (x.photo != null) photoMenu = true else choosePhoto() },
-                        )
+                        if (x.photo != null) {
+                            Avatar(x.name, x.photo, 72.dp, Modifier.border(2.dp, Color.White, CircleShape))
+                            Spacer(Modifier.height(8.dp))
+                        }
                         Text(
                             x.name, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 24.dp),
@@ -406,12 +388,8 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
                 }
             } else {
                 Spacer(Modifier.statusBarsPadding().height(64.dp))
-                Avatar(x.name, x.photo, 110.dp, Modifier.tap { if (x.photo != null) photoMenu = true else choosePhoto() })
-                Text(
-                    if (x.photo != null) "Edit" else "Add Photo", fontSize = 15.sp, color = systemAccent(),
-                    modifier = Modifier.padding(top = 8.dp).tap { if (x.photo != null) photoMenu = true else choosePhoto() },
-                )
-                Spacer(Modifier.height(8.dp))
+                Avatar(x.name, x.photo, 110.dp)
+                Spacer(Modifier.height(12.dp))
                 Text(x.name, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                 listOfNotNull(x.jobTitle, x.company).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                     Text(it, fontSize = 15.sp, color = c.secondary)
@@ -530,17 +508,6 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
             }
         }
         TopBar(back) { GlassPill("Edit") { app.push(Route.EditContact(id)) } }
-        if (photoMenu) {
-            ActionSheet(null, listOf(
-                MenuAction("Choose Photo", IosIcons.Photo) { choosePhoto() },
-                MenuAction("Remove Photo", IosIcons.Trash, destructive = true) {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.removePhoto(ctx, id) }
-                        forgetPhotos(); photoTick++; store.reloadContacts()
-                    }
-                },
-            )) { photoMenu = false }
-        }
     }
     pickNumber?.let { what ->
         ActionSheet(null, x.phones.map { p ->
@@ -633,12 +600,25 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
     var accountMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // The profile picture, like iPhone: Add Photo / Edit under it, applied when you tap Done.
+    var photo by remember { mutableStateOf<String?>(null) }
+    var newPhoto by remember { mutableStateOf<android.net.Uri?>(null) }
+    var dropPhoto by remember { mutableStateOf(false) }
+    var photoMenu by remember { mutableStateOf(false) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) { newPhoto = uri; dropPhoto = false } }
+    fun choosePhoto() = pickPhoto.launch(
+        androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly),
+    )
+    val shownPhoto = newPhoto?.toString() ?: photo.takeUnless { dropPhoto }
 
     LaunchedEffect(id) {
         if (id != null) {
             val d = withContext(Dispatchers.IO) { ContactsRepo.detail(ctx, id) }
             if (d != null) {
                 rawId = d.editRawId
+                photo = d.photo
                 lookup = d.lookupKey
                 given = d.given.ifEmpty { if (d.family.isEmpty()) d.name else "" }
                 family = d.family
@@ -662,6 +642,17 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
                     scope.launch {
                         val edit = ContactEdit(given, family, company, phones.toList(), emails.toList(), addresses.toList(), birthday)
                         val newId = withContext(Dispatchers.IO) { ContactsRepo.save(ctx, edit, if (id == null) null else rawId, account) }
+                        if (newId != null && (newPhoto != null || dropPhoto)) {
+                            val pic = newPhoto
+                            val ok = withContext(Dispatchers.IO) {
+                                if (pic != null) {
+                                    val raw = (if (id == null) null else rawId) ?: ContactsRepo.detail(ctx, newId)?.editRawId
+                                    raw != null && com.phone.shatheitguy.data.Posters.setPhoto(ctx, raw, pic)
+                                } else { com.phone.shatheitguy.data.Posters.removePhoto(ctx, newId); true }
+                            }
+                            if (!ok) app.toast("Couldn't use this picture.")
+                            forgetPhotos()
+                        }
                         saving = false
                         if (newId == null) { app.toast("Couldn't save the contact."); return@launch }
                         store.reloadContacts()
@@ -672,8 +663,13 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
             }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar("$given $family".trim().ifEmpty { null }, null, 110.dp)
-            Spacer(Modifier.height(20.dp))
+            val photoTap: () -> Unit = { if (shownPhoto != null) photoMenu = true else choosePhoto() }
+            Avatar("$given $family".trim().ifEmpty { null }, shownPhoto, 110.dp, Modifier.tap(onClick = photoTap))
+            Text(
+                if (shownPhoto != null) "Edit" else "Add Photo", fontSize = 15.sp, color = systemAccent(),
+                modifier = Modifier.padding(top = 8.dp).tap(onClick = photoTap),
+            )
+            Spacer(Modifier.height(16.dp))
             GroupCard {
                 Field(given, { given = it }, "First name")
                 Divider()
@@ -714,6 +710,12 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
                 GroupCard { SimpleRow("Delete Contact", c.red, last = true) { confirmDelete = true } }
             }
         }
+    }
+    if (photoMenu) {
+        ActionSheet(null, listOf(
+            MenuAction("Choose Photo", IosIcons.Photo) { choosePhoto() },
+            MenuAction("Delete Photo", IosIcons.Trash, destructive = true) { newPhoto = null; dropPhoto = true },
+        )) { photoMenu = false }
     }
     if (confirmDelete && id != null) {
         ConfirmDialog("Delete Contact?", "This contact will be deleted from all your accounts.", "Delete Contact", onDismiss = { confirmDelete = false }) {
