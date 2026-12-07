@@ -12,8 +12,8 @@ android {
         applicationId = "com.phone.shatheitguy"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.5.2"
+        versionCode = 10
+        versionName = "1.5.3"
     }
 
     buildTypes {

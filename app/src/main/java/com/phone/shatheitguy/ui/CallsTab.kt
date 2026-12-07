@@ -88,6 +88,7 @@ fun CallsScreen() {
     val callKeys = remember(items) { items.filterIsInstance<CallsItem.Call>().map { it.key } }
     fun endEdit() { editing = false; picked = emptySet() }
     androidx.activity.compose.BackHandler(enabled = editing) { endEdit() }
+    DisposableEffect(editing) { app.hideTabBar = editing; onDispose { app.hideTabBar = false } }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -178,7 +179,7 @@ fun CallsScreen() {
         if (editing) {
             Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = TabBarSpace - 40.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassPill("Clear All") { confirmClear = true }

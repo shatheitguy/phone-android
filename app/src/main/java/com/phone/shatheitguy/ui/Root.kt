@@ -53,6 +53,8 @@ sealed interface Route {
 }
 
 class AppState(private val ctx: Context) {
+    /** A screen in edit mode hides the tab bar and shows its own buttons there, like iOS. */
+    var hideTabBar by mutableStateOf(false)
     private val prefs = AppPrefs.get(ctx)
     private var chosen by mutableStateOf(
         PhoneTab.entries.firstOrNull { it.name == ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("tabName", null) } ?: PhoneTab.Calls,
@@ -117,7 +119,11 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
                 PhoneTab.Keypad -> KeypadScreen()
                 PhoneTab.Voicemail -> VoicemailScreen()
             }
-            FloatingTabBar(app.tabs, app.tab, store.missed, { app.select(it) }, Modifier.align(Alignment.BottomCenter))
+            AnimatedVisibility(
+                !app.hideTabBar, Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically { it } + androidx.compose.animation.fadeIn(),
+                exit = slideOutVertically { it } + androidx.compose.animation.fadeOut(),
+            ) { FloatingTabBar(app.tabs, app.tab, store.missed, { app.select(it) }) }
             app.stack.forEach { e ->
                 key(e.id) {
                     Page(onBack = { app.stack.remove(e) }) { back ->

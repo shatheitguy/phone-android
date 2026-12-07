@@ -91,6 +91,8 @@ fun ContactsScreen() {
     val myName = remember(store.contactsVersion) { if (store.canContacts) ContactsRepo.profileName(ctx) else null }
     // Select: tap circles, or drag down them like iPhone; then Share or Delete.
     var selecting by remember { mutableStateOf(false) }
+    // Like iOS: selecting hides the tab bar, and Share / Delete take its place.
+    DisposableEffect(selecting) { app.hideTabBar = selecting; onDispose { app.hideTabBar = false } }
     var picked by remember { mutableStateOf(setOf<Long>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val targets = rememberDragSelectTargets()
@@ -175,7 +177,7 @@ fun ContactsScreen() {
         if (selecting) {
             Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = TabBarSpace - 40.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val on = picked.isNotEmpty()
