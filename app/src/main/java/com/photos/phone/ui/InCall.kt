@@ -13,9 +13,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -34,7 +36,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +56,7 @@ import com.photos.phone.telecom.displayName
 import com.photos.phone.telecom.isConference
 import com.photos.phone.telecom.stateOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val White = Color.White
 private val Dim = Color.White.copy(alpha = 0.6f)
@@ -142,6 +149,11 @@ private fun IncomingCall(call: Call, waiting: Boolean) {
     var replies by remember { mutableStateOf(false) }
     var custom by remember { mutableStateOf(false) }
     val line = remember(call) { Dialer.lineLabel(ctx, call.details.accountHandle?.id) }
+    val slideWanted = remember { AppPrefs.get(ctx).flag(SlideToAnswerPref, true) }
+    var locked by remember { mutableStateOf(isLocked(ctx)) }
+    // Follow the lock state while ringing: unlocking with a fingerprint swaps in the buttons.
+    LaunchedEffect(Unit) { while (true) { delay(400); locked = isLocked(ctx) } }
+    val slide = slideWanted && locked
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 60.dp, bottom = 40.dp)) {
         Header(
             call.displayName(ctx),
@@ -165,6 +177,14 @@ private fun IncomingCall(call: Call, waiting: Boolean) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 RoundAction(PhoneIcons.Close, "Decline", ButtonBg, White) { Calls.end(call) }
             }
+        } else if (slide) {
+            // Locked phone: slide to answer, like iPhone. Decline sits above it because
+            // Android has no side-button decline.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                SmallAction(PhoneIcons.HangUp, "Decline") { Calls.end(call) }
+            }
+            Spacer(Modifier.height(36.dp))
+            SlideToAnswer(Modifier.padding(horizontal = 32.dp)) { Calls.answer(call) }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 RoundAction(PhoneIcons.HangUp, "Decline", CallRed, White) { Calls.end(call) }
@@ -435,5 +455,86 @@ fun Modifier.pressRelease(onPress: () -> Unit, onRelease: () -> Unit, onLong: ((
             },
             onLongPress = if (onLong != null) ({ _ -> long?.invoke() }) else null,
         )
+    }
+}
+
+// ---------- Slide to answer ----------
+
+/** Settings flag: slide to answer when the phone is locked (buttons otherwise). */
+const val SlideToAnswerPref = "slideToAnswer"
+
+private fun isLocked(ctx: Context) =
+    ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+/**
+ * The iPhone lock-screen answer control: drag the green handset to the end of the track.
+ * Let go early and it springs back. TalkBack users get a plain "Answer" action.
+ */
+@Composable
+private fun SlideToAnswer(modifier: Modifier = Modifier, onAnswer: () -> Unit) {
+    val ctx = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val answer by rememberUpdatedState(onAnswer)
+    val knob = 68.dp
+    val pad = 4.dp
+    var trackPx by remember { mutableIntStateOf(0) }
+    val maxPx = (trackPx - with(density) { (knob + pad * 2).toPx() }).coerceAtLeast(1f)
+    val offset = remember { androidx.compose.animation.core.Animatable(0f) }
+    var done by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val shimmer = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
+    val glow by shimmer.animateFloat(
+        0.45f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1100),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "glow",
+    )
+    Box(
+        modifier.fillMaxWidth().height(knob + pad * 2).clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .onSizeChanged { trackPx = it.width }
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Slide to answer"
+                onClick("Answer") { if (!done) { done = true; answer() }; true }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            "slide to answer", color = White.copy(alpha = glow * (1f - offset.value / maxPx).coerceIn(0f, 1f)),
+            fontSize = 20.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(start = knob),
+        )
+        Box(
+            Modifier.padding(start = pad)
+                .offset { androidx.compose.ui.unit.IntOffset(offset.value.toInt(), 0) }
+                .size(knob).clip(CircleShape).background(CallGreen)
+                .pointerInput(maxPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            scope.launch {
+                                if (offset.value >= maxPx * 0.85f && !done) {
+                                    done = true
+                                    Haptics.press(ctx)
+                                    offset.animateTo(maxPx)
+                                    answer()
+                                } else {
+                                    offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.7f))
+                                }
+                            }
+                        },
+                        onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                    ) { change, dx ->
+                        if (done) return@detectHorizontalDragGestures
+                        change.consume()
+                        scope.launch { offset.snapTo((offset.value + dx).coerceIn(0f, maxPx)) }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(PhoneIcons.Handset, null, tint = White, modifier = Modifier.size(30.dp))
+        }
     }
 }

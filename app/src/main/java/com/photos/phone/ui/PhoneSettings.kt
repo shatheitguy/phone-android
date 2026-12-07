@@ -21,7 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.photos.phone.AppLock
 import com.photos.phone.MainActivity
+import com.photos.phone.data.Account
 import com.photos.phone.data.Blocked
+import com.photos.phone.data.Nextcloud
 import com.photos.phone.telecom.CallService
 import com.photos.phone.telecom.Dialer
 import kotlinx.coroutines.Dispatchers
@@ -73,13 +75,15 @@ fun PhoneSettingsScreen(back: () -> Unit) {
             }
         }
         item {
-            SettingsGroup(header = "Calls", footer = "Banner shows incoming calls at the top of the screen while you're using the phone. Calls always fill the screen when it's locked.") {
+            SettingsGroup(header = "Calls", footer = "Banner shows incoming calls at the top of the screen while you're using the phone. Calls always fill the screen when it's locked. Slide to Answer shows the iPhone slider on the lock screen instead of the Accept button.") {
                 listOf("Full Screen", "Banner").forEachIndexed { i, label ->
                     SettingsRow(
                         label, chevron = false,
                         trailing = { if (incoming == i) Text("✓", fontSize = 17.sp, color = systemAccent()) },
                     ) { incoming = i; prefs.putInt(CallService.PrefIncomingStyle, i) }
                 }
+                val slide = prefs.flag(SlideToAnswerPref, true)
+                SettingsToggle("Slide to Answer When Locked", slide) { prefs.setFlag(SlideToAnswerPref, it) }
                 SettingsRow("Calling Accounts") {
                     runCatching { ctx.startActivity(Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS)) }
                         .onFailure { runCatching { ctx.startActivity(Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)) } }
@@ -104,6 +108,7 @@ fun PhoneSettingsScreen(back: () -> Unit) {
                 }
             }
         }
+        item { NextcloudSettings(tick) }
         item {
             SettingsGroup(
                 header = "Layout",
@@ -213,5 +218,30 @@ fun BlockedScreen(back: () -> Unit) {
                 reload()
             }
         }
+    }
+}
+
+/** Nextcloud contacts through DAVx5: shows which address books are syncing and opens DAVx5. */
+@Composable
+private fun NextcloudSettings(tick: Int) {
+    val ctx = LocalContext.current
+    var books by remember { mutableStateOf<List<Account>?>(null) }
+    var installed by remember { mutableStateOf(false) }
+    // Re-check every few seconds while Settings is open, so coming back from DAVx5 updates it.
+    LaunchedEffect(tick / 4) {
+        books = withContext(Dispatchers.IO) { runCatching { Nextcloud.addressBooks(ctx) }.getOrDefault(emptyList()) }
+        installed = Nextcloud.installed(ctx)
+    }
+    val list = books ?: return
+    SettingsGroup(
+        header = "Nextcloud Contacts",
+        footer = if (list.isNotEmpty()) "Nextcloud contacts are part of the phone's contacts, so they show here, in Messages and in every other app. Choose a Nextcloud address book when you save a new contact to keep it on your server."
+        else "DAVx5 syncs your Nextcloud contacts into the phone. Sign in with your Nextcloud address and an app password (Nextcloud > Settings > Security), then turn on contacts. They appear here and in every app, even offline.",
+    ) {
+        list.forEach { b -> SettingsRow(b.label, value = "Syncing", chevron = false) }
+        SettingsRow(
+            when { !installed -> "Get DAVx5"; list.isEmpty() -> "Set Up in DAVx5"; else -> "Open DAVx5" },
+            titleColor = systemAccent(), last = true,
+        ) { Nextcloud.open(ctx) }
     }
 }

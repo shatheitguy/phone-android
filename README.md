@@ -32,6 +32,7 @@ _Phone is your real phone app, not a shortcut to another one._
 - Becomes Android's default phone app in one tap
 - Incoming calls fill the screen, even on the lock screen — or show as a banner while you use your phone
 - Answer, decline or reply with a message from the screen or the notification
+- Slide to answer on the lock screen, like iPhone (or use the Accept button: your choice in Settings)
 - The volume buttons silence the ringer
 - Emergency numbers always go straight through
 
@@ -65,6 +66,7 @@ _All your accounts, including Google, in one list._
 - Create, edit and delete contacts, and choose which account to save to
 - Share a contact as a vCard, add to Favorites, block a caller
 - Show just one account's contacts
+- Nextcloud contacts through DAVx5: Settings shows which address books are syncing and opens DAVx5 for you
 
 ### 🔢 Keypad and 📼 Voicemail
 _Type a number or a name._
