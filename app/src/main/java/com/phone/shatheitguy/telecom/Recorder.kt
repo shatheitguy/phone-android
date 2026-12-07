@@ -88,7 +88,13 @@ object Recorder {
         if (mode != 1 && Calls.caller(p) == null && number(p).isNotBlank()) return
         handled += p
         val want = when (mode) { 1 -> true; 2 -> !known; 3 -> known; else -> false }
-        if (want) start(ctx, p)
+        if (!want) return
+        // Without Recording Helper (or the system-app module) Android hands Phone only silence in a call.
+        if (!canRecordClearly(ctx) && !com.phone.shatheitguy.ui.RecordHelperState.on(ctx)) {
+            Toast.makeText(ctx, "Call not recorded: turn on Recording Helper in Phone ▸ Settings ▸ Call Recording.", Toast.LENGTH_LONG).show()
+            return
+        }
+        start(ctx, p)
     }
 
     fun toggle(ctx: Context, c: Call) { if (call === c) stop(ctx) else start(ctx, c) }

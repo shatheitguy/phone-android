@@ -525,10 +525,14 @@ private fun RecordButton(call: Call) {
     ) { ok ->
         if (ok) go() else android.widget.Toast.makeText(ctx, "Phone needs the microphone to record calls.", android.widget.Toast.LENGTH_SHORT).show()
     }
+    var needHelper by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         Row(
             Modifier.clip(CircleShape).background(if (on) Color.White else ButtonBg).tap {
-                if (on || com.phone.shatheitguy.telecom.Recorder.canRecord(ctx)) go()
+                // During a call Android gives other apps only silence, unless they have an accessibility
+                // service on (or are a system app): without Recording Helper the recording would be empty.
+                if (!on && !com.phone.shatheitguy.telecom.Recorder.canRecordClearly(ctx) && !RecordHelperState.on(ctx)) needHelper = true
+                else if (on || com.phone.shatheitguy.telecom.Recorder.canRecord(ctx)) go()
                 else mic.launch(android.Manifest.permission.RECORD_AUDIO)
             }.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -541,6 +545,7 @@ private fun RecordButton(call: Call) {
             )
         }
     }
+    if (needHelper) RecordHelperDialog { needHelper = false }
 }
 
 private fun routeIcon(route: Int?): ImageVector = when (route) {

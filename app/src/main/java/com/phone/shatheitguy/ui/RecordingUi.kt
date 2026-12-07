@@ -165,6 +165,7 @@ fun CallRecordingSettings(tick: Int) {
     val prefs = AppPrefs.get(ctx)
     var mode by remember { mutableIntStateOf(Recorder.autoMode(ctx)) }
     var notice by remember { mutableStateOf<Int?>(null) }
+    var showHelper by remember { mutableStateOf(false) }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (!ok) { mode = 0; prefs.putInt(Recorder.AutoPref, 0); app.toast("Phone needs the microphone to record calls.") }
     }
@@ -178,7 +179,7 @@ fun CallRecordingSettings(tick: Int) {
     SettingsGroup(
         header = "Call Recording",
         footer = if (clear) "Phone is installed as a system app, so it records both sides of the call clearly."
-        else "Phone records through the microphone: you clearly, the other person best on speaker. Turn on Recording Helper so Android doesn't mute it. Recordings are saved in the Recordings/Call folder. For clear recordings of both sides on a rooted phone, install the Phone Recorder Magisk module from the Phone website.",
+        else "Phone records through the microphone: you clearly, the other person best on speaker. Without Recording Helper, Android gives Phone only silence during calls, so turn it on. Recordings are saved in the Recordings/Call folder. For clear recordings of both sides on a rooted phone, install the Phone Recorder Magisk module from the Phone website.",
     ) {
         SettingsToggle("Record Calls Automatically", mode != 0) { on -> choose(if (on) 1 else 0) }
         if (mode != 0) {
@@ -190,12 +191,11 @@ fun CallRecordingSettings(tick: Int) {
             }
         }
         SettingsRow("Recording Quality", value = if (clear) "Both Sides" else "Microphone", chevron = false, onClick = null)
-        if (!clear) SettingsRow("Recording Helper", value = if (helper) "On" else "Off") {
-            runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }
+        if (!clear) SettingsRow("Recording Helper", value = if (helper) "On" else "Off", titleColor = if (helper) null else c.red) { showHelper = true }
         SettingsRow("Recordings", last = true) { app.push(Route.Recordings) }
     }
-    notice?.let { m ->
+    if (showHelper) RecordHelperDialog { showHelper = false }
+        notice?.let { m ->
         ConfirmDialog(
             "Recording Calls",
             "In many places, including the UAE, you need the other person's consent before recording a call. Tell them the call is being recorded.",
@@ -214,5 +214,52 @@ object RecordHelperState {
         val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         val me = android.content.ComponentName(ctx, com.phone.shatheitguy.telecom.RecordHelper::class.java)
         return enabled.split(':').any { android.content.ComponentName.unflattenFromString(it) == me }
+    }
+}
+
+/**
+ * Explains Recording Helper and opens the two places to turn it on: App info (Allow restricted
+ * settings, needed for apps installed from a file on Android 13+) and Accessibility.
+ */
+@Composable
+fun RecordHelperDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val c = LocalIos.current
+    BottomSheetDialog(onDismiss) {
+        Column(
+            Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(8.dp)
+                .clip(RoundedCornerShape(22.dp)).background(if (c.dark) Color(0xFF2C2C2E) else Color.White)
+                .tap { }.padding(20.dp),
+        ) {
+            Text("Turn On Recording Helper", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.label)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "During a call Android gives other apps only silence. Recording Helper lets Phone hear the call through the microphone (best on speaker). It reads nothing on your screen.",
+                fontSize = 15.sp, color = c.secondary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("1.  App info ▸ ⋮ ▸ Allow restricted settings", fontSize = 15.sp, color = c.label)
+            Text("2.  Accessibility ▸ Phone Recording Helper ▸ On", fontSize = 15.sp, color = c.label)
+            Spacer(Modifier.height(16.dp))
+            Box(
+                Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(c.fill).tap {
+                    runCatching {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+                contentAlignment = Alignment.Center,
+            ) { Text("1. Open App Info", fontSize = 17.sp, color = systemAccent()) }
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(systemAccent()).tap {
+                    runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    onDismiss()
+                },
+                contentAlignment = Alignment.Center,
+            ) { Text("2. Open Accessibility", fontSize = 17.sp, color = Color.White, fontWeight = FontWeight.SemiBold) }
+        }
     }
 }
