@@ -174,8 +174,9 @@ fun ContactsScreen() {
         }
         if (selecting) {
             Row(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = TabBarSpace - 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = TabBarSpace - 40.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 val on = picked.isNotEmpty()
                 GlassPill("Share", enabled = on) {
@@ -185,7 +186,8 @@ fun ContactsScreen() {
                         if (f == null) app.toast("Couldn't share these contacts.") else shareFile(ctx, f, "Share Contacts")
                     }
                 }
-                GlassPill("Delete", color = c.red, enabled = on) { confirmDelete = true }
+                Spacer(Modifier.weight(1f))
+                GlassCircle(IosIcons.Trash, tint = if (on) c.red else c.tertiary, enabled = on) { confirmDelete = true }
             }
         }
         if (confirmDelete) {

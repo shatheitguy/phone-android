@@ -42,6 +42,14 @@ class CallActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         useHighRefreshRate()
+        com.phone.shatheitguy.ui.CallIsland.screenVisible = true
+        com.phone.shatheitguy.ui.CallIsland.update(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        com.phone.shatheitguy.ui.CallIsland.screenVisible = false
+        com.phone.shatheitguy.ui.CallIsland.update(this)
     }
 
     private fun handle(i: Intent?) {

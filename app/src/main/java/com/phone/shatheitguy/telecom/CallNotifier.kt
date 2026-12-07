@@ -19,6 +19,8 @@ import com.phone.shatheitguy.R
 object CallNotifier {
     private const val ChIncoming = "incoming_calls"
     private const val ChOngoing = "ongoing_calls"
+    /** Incoming calls already showing in the camera island: no pop-up banner as well. */
+    private const val ChIncomingQuiet = "incoming_calls_island"
     private const val Id = 1
     const val ActionDecline = "com.phone.shatheitguy.DECLINE"
     const val ActionHangUp = "com.phone.shatheitguy.HANG_UP"
@@ -28,6 +30,13 @@ object CallNotifier {
         nm.createNotificationChannel(
             NotificationChannel(ChIncoming, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 // The phone rings and vibrates by itself (Telecom); the notification stays quiet.
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(ChIncomingQuiet, "Incoming Calls in the Island", NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -79,7 +88,8 @@ object CallNotifier {
         val full = screen(ctx, answer = false)
         val answer = screen(ctx, answer = true)
         val decline = broadcast(ctx, ActionDecline)
-        val b = Notification.Builder(ctx, ChIncoming)
+        val quiet = com.phone.shatheitguy.ui.CallIsland.ringingInIsland
+        val b = Notification.Builder(ctx, if (quiet) ChIncomingQuiet else ChIncoming)
             .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(call.displayName(ctx))
             .setContentText(if (Calls.top.size > 1) "Call waiting" else "Incoming call")
@@ -87,8 +97,8 @@ object CallNotifier {
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(full)
-            .setFullScreenIntent(full, true)
             .setColor(0xFF34C759.toInt())
+        if (!quiet) b.setFullScreenIntent(full, true)
         if (Build.VERSION.SDK_INT >= 31) {
             b.setStyle(Notification.CallStyle.forIncomingCall(person(ctx, call), decline, answer))
         } else {

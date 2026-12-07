@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import com.phone.shatheitguy.MainActivity
 import com.phone.shatheitguy.data.Recents
 import com.phone.shatheitguy.telecom.Calls
+import com.phone.shatheitguy.telecom.Reminders
+import com.phone.shatheitguy.telecom.number
 import com.phone.shatheitguy.telecom.Dialer
 import com.phone.shatheitguy.telecom.can
 import com.phone.shatheitguy.telecom.displayName
@@ -153,8 +155,12 @@ private fun IncomingCall(call: Call, waiting: Boolean) {
     var locked by remember { mutableStateOf(isLocked(ctx)) }
     // Follow the lock state while ringing: unlocking with a fingerprint swaps in the buttons.
     LaunchedEffect(Unit) { while (true) { delay(400); locked = isLocked(ctx) } }
-    val slide = slideWanted && locked
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 60.dp, bottom = 40.dp)) {
+    val slide = slideWanted && locked && !waiting
+    var remind by remember { mutableStateOf(false) }
+    PowerButtonDecline(call)
+    if (slide) {
+        LockedIncoming(call, line, onMessage = { replies = true }, onRemind = { remind = true })
+    } else Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 60.dp, bottom = 40.dp)) {
         Header(
             call.displayName(ctx),
             listOfNotNull(caller?.label, if (waiting) "call waiting" else "incoming call", line).joinToString(" · "),
@@ -177,14 +183,6 @@ private fun IncomingCall(call: Call, waiting: Boolean) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 RoundAction(PhoneIcons.Close, "Decline", ButtonBg, White) { Calls.end(call) }
             }
-        } else if (slide) {
-            // Locked phone: slide to answer, like iPhone. Decline sits above it because
-            // Android has no side-button decline.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                SmallAction(PhoneIcons.HangUp, "Decline") { Calls.end(call) }
-            }
-            Spacer(Modifier.height(36.dp))
-            SlideToAnswer(Modifier.padding(horizontal = 32.dp)) { Calls.answer(call) }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 RoundAction(PhoneIcons.HangUp, "Decline", CallRed, White) { Calls.end(call) }
@@ -199,6 +197,110 @@ private fun IncomingCall(call: Call, waiting: Boolean) {
         ) { replies = false }
     }
     if (custom) InputDialog("Reply", "", "Send", onDismiss = { custom = false }) { call.reject(true, it); custom = false }
+    if (remind) {
+        val name = call.displayName(ctx)
+        val num = number(call)
+        ActionSheet(
+            "Remind Me",
+            listOf(
+                MenuAction("In 15 Minutes", null) { Reminders.schedule(ctx, name, num, 15 * 60_000L); Calls.end(call) },
+                MenuAction("In 1 Hour", null) { Reminders.schedule(ctx, name, num, 60 * 60_000L); Calls.end(call) },
+                MenuAction("In 3 Hours", null) { Reminders.schedule(ctx, name, num, 3 * 60 * 60_000L); Calls.end(call) },
+            ),
+        ) { remind = false }
+    }
+}
+
+/**
+ * The iPhone lock-screen call: caller ID small and grey (with the S mark when they're not a
+ * contact), the number big, Message and Remind Me, and the slider. Both buttons decline the call.
+ */
+@Composable
+private fun LockedIncoming(call: Call, line: String?, onMessage: () -> Unit, onRemind: () -> Unit) {
+    val ctx = LocalContext.current
+    val caller = Calls.caller(call)
+    val known = caller?.name != null
+    val num = number(call)
+    val big = if (known) caller!!.name!! else call.displayName(ctx)
+    val cnap = call.details.callerDisplayName?.takeIf { it.isNotBlank() && !known }
+    val small = when {
+        known -> listOfNotNull(caller?.label, line).joinToString(" · ").ifBlank { null }
+        cnap != null && num.isNotBlank() -> cnap
+        else -> line
+    }
+    val bigText = if (cnap != null && num.isNotBlank()) Dialer.format(ctx, num) else big
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 70.dp, bottom = 44.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (small != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!known) {
+                    Box(Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)).background(White), contentAlignment = Alignment.Center) {
+                        Text("S", fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    }
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    small.uppercase(), color = White.copy(alpha = 0.6f), fontSize = 17.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                bigText, color = White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 34.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (call.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT)) GlassAction(PhoneIcons.Message, "Message", onMessage) else Spacer(Modifier.width(1.dp))
+            if (num.isNotBlank()) GlassAction(IosIcons.Clock, "Remind Me", onRemind)
+        }
+        Spacer(Modifier.height(40.dp))
+        SlideToAnswer(Modifier.padding(horizontal = 30.dp)) { Calls.answer(call) }
+    }
+}
+
+@Composable
+private fun GlassAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.tap(onClick = onClick)) {
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).background(White.copy(alpha = 0.2f)).border(0.6.dp, White.copy(alpha = 0.25f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = White, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = White, fontSize = 15.sp)
+    }
+}
+
+/**
+ * The power button, like the iPhone side button: one press silences the ring (Android does that),
+ * a second press within a few seconds declines. The screen stays on while ringing, so the screen
+ * going off means the button was pressed.
+ */
+@Composable
+private fun PowerButtonDecline(call: Call) {
+    val ctx = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(call) {
+        view.keepScreenOn = true
+        var offAt = 0L
+        val rx = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) {
+                if (call.stateOf() != Call.STATE_RINGING) return
+                when (i.action) {
+                    android.content.Intent.ACTION_SCREEN_OFF -> {
+                        offAt = android.os.SystemClock.elapsedRealtime()
+                        runCatching { ctx.getSystemService(android.telecom.TelecomManager::class.java)?.silenceRinger() }
+                    }
+                    android.content.Intent.ACTION_SCREEN_ON ->
+                        if (offAt > 0 && android.os.SystemClock.elapsedRealtime() - offAt < 4000) Calls.end(call)
+                }
+            }
+        }
+        val f = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_SCREEN_ON)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(ctx, rx, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { view.keepScreenOn = false; runCatching { ctx.unregisterReceiver(rx) } }
+    }
 }
 
 // ---------- Choose a SIM ----------
@@ -484,17 +586,17 @@ private fun SlideToAnswer(modifier: Modifier = Modifier, onAnswer: () -> Unit) {
     val scope = rememberCoroutineScope()
     val shimmer = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
     val glow by shimmer.animateFloat(
-        0.45f, 1f,
+        -0.2f, 1.2f,
         androidx.compose.animation.core.infiniteRepeatable(
-            androidx.compose.animation.core.tween(1100),
-            androidx.compose.animation.core.RepeatMode.Reverse,
+            androidx.compose.animation.core.tween(2200, easing = androidx.compose.animation.core.LinearEasing),
+            androidx.compose.animation.core.RepeatMode.Restart,
         ),
         label = "glow",
     )
     Box(
         modifier.fillMaxWidth().height(knob + pad * 2).clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.16f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.12f))))
+            .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
             .onSizeChanged { trackPx = it.width }
             .semantics(mergeDescendants = true) {
                 contentDescription = "Slide to answer"
@@ -502,15 +604,27 @@ private fun SlideToAnswer(modifier: Modifier = Modifier, onAnswer: () -> Unit) {
             },
         contentAlignment = Alignment.CenterStart,
     ) {
+        // The light sweeping across the words, like iOS.
+        val fade = (1f - offset.value / maxPx * 1.6f).coerceIn(0f, 1f)
+        val sweep = glow
         Text(
-            "slide to answer", color = White.copy(alpha = glow * (1f - offset.value / maxPx).coerceIn(0f, 1f)),
-            fontSize = 20.sp, textAlign = TextAlign.Center,
+            "slide to answer",
+            style = androidx.compose.ui.text.TextStyle(
+                brush = Brush.linearGradient(
+                    0f to White.copy(alpha = 0.45f * fade),
+                    (sweep - 0.12f).coerceIn(0f, 1f) to White.copy(alpha = 0.45f * fade),
+                    sweep to White.copy(alpha = 0.95f * fade),
+                    (sweep + 0.12f).coerceIn(0f, 1f) to White.copy(alpha = 0.45f * fade),
+                    1f to White.copy(alpha = 0.45f * fade),
+                ),
+                fontSize = 22.sp, textAlign = TextAlign.Center,
+            ),
             modifier = Modifier.fillMaxWidth().padding(start = knob),
         )
         Box(
             Modifier.padding(start = pad)
                 .offset { androidx.compose.ui.unit.IntOffset(offset.value.toInt(), 0) }
-                .size(knob).clip(CircleShape).background(CallGreen)
+                .size(knob).clip(CircleShape).background(White)
                 .pointerInput(maxPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -534,7 +648,7 @@ private fun SlideToAnswer(modifier: Modifier = Modifier, onAnswer: () -> Unit) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(PhoneIcons.Handset, null, tint = White, modifier = Modifier.size(30.dp))
+            Icon(PhoneIcons.Handset, null, tint = CallGreen, modifier = Modifier.size(30.dp))
         }
     }
 }
