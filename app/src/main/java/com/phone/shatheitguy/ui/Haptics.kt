@@ -34,6 +34,23 @@ object Haptics {
         effect(ctx, VibrationEffect.EFFECT_TICK)
     }
 
+    /**
+     * The alphabet scrubber: a soft, short tick for each letter (Android's lightest "low tick" at a
+     * gentle strength where the phone supports it), so sliding down the letters feels smooth, not buzzy.
+     */
+    fun scrub(ctx: Context) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastTick < 35) return
+        lastTick = now
+        val v = vibrator(ctx) ?: return
+        runCatching {
+            val prim = VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+            if (Build.VERSION.SDK_INT >= 31 && v.areAllPrimitivesSupported(prim))
+                v.vibrate(VibrationEffect.startComposition().addPrimitive(prim, 0.55f).compose())
+            else effect(ctx, VibrationEffect.EFFECT_TICK)
+        }
+    }
+
     /** Zero or the end of the dial: the same tick. */
     fun detent(ctx: Context) = effect(ctx, VibrationEffect.EFFECT_TICK)
 

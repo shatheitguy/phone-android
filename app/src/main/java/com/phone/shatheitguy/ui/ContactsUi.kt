@@ -270,7 +270,7 @@ private fun AlphabetIndex(letters: List<String>, modifier: Modifier, onLetter: (
     fun at(y: Float) {
         touchY = y.coerceIn(0f, h.toFloat())
         val l = letters[((y / h) * letters.size).toInt().coerceIn(0, letters.lastIndex)]
-        if (l != current) { current = l; Haptics.tick(ctx); onLetter(l) }
+        if (l != current) { current = l; Haptics.scrub(ctx); onLetter(l) }
     }
     Box(modifier) {
         Column(
