@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        com.phone.shatheitguy.ui.applyRotation(this)
         window.isNavigationBarContrastEnforced = false
         useHighRefreshRate()
         app = AppState(this)
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.phone.shatheitguy.ui.applyRotation(this)
         useHighRefreshRate()
         resumeTick.intValue++
     }

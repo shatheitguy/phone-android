@@ -131,7 +131,7 @@ fun PhoneSettingsScreen(back: () -> Unit) {
                 }
             }
         }
-        item { SettingsGroup(header = "Appearance") { AppearanceRow(prefs) } }
+        item { SettingsGroup(header = "Appearance", footer = "Rotate Screen lets Phone turn sideways with your phone. Off, it stays upright.") { AppearanceRow(prefs); RotateToggle(prefs) } }
         item { AppLockSettings("Phone") }
         commonSettings("Phone", prefs)
         item {

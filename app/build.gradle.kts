@@ -12,8 +12,8 @@ android {
         applicationId = "com.phone.shatheitguy"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.5.5"
+        versionCode = 13
+        versionName = "1.6.0"
     }
 
     buildTypes {
@@ -43,5 +43,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     testImplementation("junit:junit:4.13.2")
 }

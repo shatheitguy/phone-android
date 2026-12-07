@@ -57,7 +57,9 @@ import com.phone.shatheitguy.telecom.can
 import com.phone.shatheitguy.telecom.displayName
 import com.phone.shatheitguy.telecom.isConference
 import com.phone.shatheitguy.telecom.stateOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private val White = Color.White
@@ -73,16 +75,26 @@ fun InCallScreen(onFinish: () -> Unit) {
     val primary = Calls.primary
     var lastName by remember { mutableStateOf("") }
     var lastPhoto by remember { mutableStateOf<String?>(null) }
+    var lastContact by remember { mutableStateOf<Long?>(null) }
     if (primary != null) {
         val n = primary.displayName(ctx)
-        val p = Calls.caller(primary)?.photo
-        SideEffect { lastName = n; lastPhoto = p }
+        val who = Calls.caller(primary)
+        val p = who?.photo
+        val id = who?.contactId
+        SideEffect { lastName = n; lastPhoto = p; lastContact = id }
+    }
+    // The caller's Contact Poster, if they have one: it fills the screen behind the call.
+    val poster by produceState(lastContact?.let { com.phone.shatheitguy.data.Posters.cached(it) }, lastContact) {
+        val id = lastContact
+        value = if (id == null) null else withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.load(ctx, id) }
     }
     LaunchedEffect(top.isEmpty()) {
         if (top.isEmpty()) { delay(1100); onFinish() }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Backdrop(lastPhoto)
+        val pb = poster
+        if (pb != null) PosterBackdrop(pb) else Backdrop(lastPhoto)
+      CompositionLocalProvider(LocalPosterShowing provides (pb != null)) {
         val mode = when {
             primary == null -> "ended"
             primary.stateOf() == Call.STATE_RINGING -> "ringing"
@@ -97,7 +109,25 @@ fun InCallScreen(onFinish: () -> Unit) {
                 else -> Ended(lastName)
             }
         }
+      }
     }
+}
+
+/** True while a Contact Poster fills the call screen: the round photo would only repeat it. */
+private val LocalPosterShowing = staticCompositionLocalOf { false }
+
+@Composable
+private fun PosterBackdrop(bmp: android.graphics.Bitmap) {
+    Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    // Darker at the top (name) and bottom (buttons) so white text stays easy to read.
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = 0.6f), 0.3f to Color.Black.copy(alpha = 0.1f),
+                0.55f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black.copy(alpha = 0.8f),
+            ),
+        ),
+    )
 }
 
 @Composable
@@ -114,7 +144,7 @@ private fun Backdrop(photo: String?) {
 @Composable
 private fun Header(name: String, status: String, photo: String?, showAvatar: Boolean = true, onInfo: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (showAvatar) {
+        if (showAvatar && !LocalPosterShowing.current) {
             Avatar(name.takeIf { it.any(Char::isLetter) }, photo, 92.dp)
             Spacer(Modifier.height(14.dp))
         }

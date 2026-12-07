@@ -21,6 +21,7 @@ class CallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        com.phone.shatheitguy.ui.applyRotation(this)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -41,6 +42,7 @@ class CallActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.phone.shatheitguy.ui.applyRotation(this)
         useHighRefreshRate()
         Calls.screenShowing = true
         // The call screen is up: turn the incoming-call notification into a quiet one.

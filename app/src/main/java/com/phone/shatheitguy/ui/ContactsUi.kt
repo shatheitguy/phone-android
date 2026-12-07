@@ -27,7 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -328,16 +330,60 @@ fun ContactCard(id: Long, back: () -> Unit) {
         if (r == null) gone = true else d = r
         blockedNow = withContext(Dispatchers.IO) { r?.phones?.any { Blocked.isBlocked(ctx, it.value) } == true }
     }
+    // The Contact Poster: a big picture at the top of the card (and behind the call screen in Phone).
+    var posterTick by remember { mutableIntStateOf(0) }
+    val poster by produceState(com.phone.shatheitguy.data.Posters.cached(id), id, store.contactsVersion, posterTick) {
+        value = withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.load(ctx, id) }
+    }
+    var posterMenu by remember { mutableStateOf(false) }
+    val pickPoster = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        val raw = d?.editRawId
+        if (uri != null && raw != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.save(ctx, id, raw, uri) }
+            if (ok) posterTick++ else app.toast("Couldn't use this picture.")
+        } else if (uri != null) app.toast("This contact can't be changed.")
+    }
     if (gone) { LaunchedEffect(Unit) { back() }; return }
     val x = d ?: return
-    Column(Modifier.fillMaxSize()) {
-        TopBar(back) { GlassPill("Edit") { app.push(Route.EditContact(id)) } }
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(x.name, x.photo, 110.dp)
-            Spacer(Modifier.height(10.dp))
-            Text(x.name, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
-            listOfNotNull(x.jobTitle, x.company).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-                Text(it, fontSize = 15.sp, color = c.secondary)
+            val pb = poster
+            if (pb != null) {
+                // Like iPhone: the poster fills the top of the card, with the name over it.
+                Box(Modifier.fillMaxWidth().height(440.dp)) {
+                    androidx.compose.foundation.Image(
+                        pb.asImageBitmap(), null, Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.35f), 0.25f to Color.Transparent,
+                                0.6f to Color.Transparent, 1f to c.bg,
+                            ),
+                        ),
+                    )
+                    Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            x.name, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 12f)),
+                        )
+                        listOfNotNull(x.jobTitle, x.company).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                            Text(it, fontSize = 15.sp, color = Color.White.copy(alpha = 0.85f))
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.statusBarsPadding().height(64.dp))
+                Avatar(x.name, x.photo, 110.dp)
+                Spacer(Modifier.height(10.dp))
+                Text(x.name, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                listOfNotNull(x.jobTitle, x.company).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                    Text(it, fontSize = 15.sp, color = c.secondary)
+                }
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -377,6 +423,20 @@ fun ContactCard(id: Long, back: () -> Unit) {
             GroupCard {
                 if (x.phones.isNotEmpty()) SimpleRow("Send Message", systemAccent()) { if (x.phones.size > 1) pickNumber = "sms" else sms(ctx, x.phones[0].value) }
                 SimpleRow("Share Contact", systemAccent()) { share(ctx, x) }
+                Box {
+                    SimpleRow(if (poster != null) "Change Contact Poster" else "Add Contact Poster", systemAccent()) {
+                        if (poster != null) posterMenu = true
+                        else pickPoster.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    IosMenu(posterMenu, { posterMenu = false }, listOf(
+                        MenuAction("Choose Photo", IosIcons.Photo) {
+                            pickPoster.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        MenuAction("Remove Poster", IosIcons.Trash, destructive = true) {
+                            scope.launch { withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.remove(ctx, id) }; posterTick++ }
+                        },
+                    ))
+                }
                 SimpleRow(if (x.starred) "Remove from Favorites" else "Add to Favorites", systemAccent(), last = x.phones.isEmpty()) {
                     scope.launch {
                         withContext(Dispatchers.IO) { ContactsRepo.setStarred(ctx, x.id, !x.starred) }
@@ -402,6 +462,7 @@ fun ContactCard(id: Long, back: () -> Unit) {
                 )
             }
         }
+        TopBar(back) { GlassPill("Edit") { app.push(Route.EditContact(id)) } }
     }
     pickNumber?.let { what ->
         ActionSheet(null, x.phones.map { p ->
