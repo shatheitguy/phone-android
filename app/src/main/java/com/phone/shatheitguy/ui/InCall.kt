@@ -406,7 +406,8 @@ private fun OngoingCall() {
                 Text(if (o.stateOf() == Call.STATE_HOLDING) "on hold" else "", color = Dim, fontSize = 14.sp)
             }
         }
-        Spacer(Modifier.height(if (others.isEmpty()) 50.dp else 16.dp))
+        RecordButton(call)
+        Spacer(Modifier.height(if (others.isEmpty()) 10.dp else 4.dp))
         Header(
             if (keypad && dtmf.isNotEmpty()) dtmf else call.displayName(ctx),
             if (keypad && dtmf.isNotEmpty()) call.displayName(ctx) else listOfNotNull(caller?.label?.takeIf { state != Call.STATE_ACTIVE }, status.ifBlank { null }).joinToString(" "),
@@ -496,6 +497,49 @@ private fun OngoingCall() {
             }
         }
         ActionSheet("Conference", opts) { participants = false }
+    }
+}
+
+/**
+ * Record, top left like iPhone: tap to start, and while recording a red dot with the time; tap again
+ * to stop. Recordings show on the call in Recents and in Settings ▸ Recordings.
+ */
+@Composable
+private fun RecordButton(call: Call) {
+    val ctx = LocalContext.current
+    val on = com.phone.shatheitguy.telecom.Recorder.call === call
+    var elapsed by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(on) {
+        while (on) {
+            elapsed = (android.os.SystemClock.elapsedRealtime() - com.phone.shatheitguy.telecom.Recorder.startedAt) / 1000
+            delay(500)
+        }
+    }
+    fun go() {
+        com.phone.shatheitguy.telecom.Recorder.toggle(ctx, call)
+        if (!on && com.phone.shatheitguy.telecom.Recorder.call !== call)
+            android.widget.Toast.makeText(ctx, "Couldn't start recording.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    val mic = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { ok ->
+        if (ok) go() else android.widget.Toast.makeText(ctx, "Phone needs the microphone to record calls.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Row(
+            Modifier.clip(CircleShape).background(if (on) Color.White else ButtonBg).tap {
+                if (on || com.phone.shatheitguy.telecom.Recorder.canRecord(ctx)) go()
+                else mic.launch(android.Manifest.permission.RECORD_AUDIO)
+            }.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(if (on) 10.dp else 12.dp).clip(if (on) RoundedCornerShape(2.dp) else CircleShape).background(CallRed))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (on) "%d:%02d".format(elapsed / 60, elapsed % 60) else "Record",
+                color = if (on) Color.Black else White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 

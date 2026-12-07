@@ -1,0 +1,6 @@
+id=phone_shatheitguy_recorder
+name=Phone Call Recorder
+version=1.0
+versionCode=1
+author=shatheitguy
+description=Installs Phone (com.phone.shatheitguy) as a system app so it can record both sides of a call clearly. Keep updating Phone as usual.

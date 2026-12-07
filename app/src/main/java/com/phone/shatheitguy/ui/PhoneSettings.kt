@@ -101,6 +101,7 @@ fun PhoneSettingsScreen(back: () -> Unit) {
                 }
             }
         }
+        item { CallRecordingSettings(tick) }
         item {
             SettingsGroup(header = "Blocking", footer = if (Blocked.supported(ctx)) null else "Make Phone your default phone app to manage blocked numbers.") {
                 SettingsRow("Blocked Contacts", last = true, onClick = if (Blocked.supported(ctx)) ({ app.push(Route.BlockedList) }) else null)

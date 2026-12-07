@@ -36,6 +36,20 @@ _Phone is your real phone app, not a shortcut to another one._
 - The volume buttons silence the ringer
 - Emergency numbers always go straight through
 
+### 🎙️ Call recording
+_Automatic or one tap, like iPhone._
+
+- **Record** button at the top of the call screen, with a red dot and timer while it records
+- Record calls automatically: all calls, only unknown callers, or only contacts
+- Recordings show on the call in Recents and on the contact card, plus a list in Settings ▸ Recordings, with play, share and delete
+- **Clear, both sides** on a rooted phone: install `PhoneRecorder-Magisk.zip` from the release in Magisk and reboot. Phone becomes a system app that records the call itself. Keep updating Phone as usual.
+- Without root, Phone records through the microphone: you clearly, the other person best on speaker. Turn on **Recording Helper** in Settings so Android doesn't mute it (on Android 13+, first allow restricted settings in Phone's App info).
+
+> Recording a call without the other person's consent is illegal in many places. Always tell them.
+
+### 🔔 Contact ringtones
+- Give anyone their own ringtone in **Edit ▸ Ringtone**, in Phone and Contacts
+
 ### 🎛️ The in-call screen
 _Big, round, glass buttons where you expect them._
 

@@ -51,6 +51,7 @@ class CallService : InCallService() {
     }
 
     override fun onDestroy() {
+        if (Recorder.active) Recorder.stop(this)
         Calls.onChange = null
         if (Calls.service === this) Calls.service = null
         releaseProximity()
@@ -69,6 +70,7 @@ class CallService : InCallService() {
     }
 
     private fun refresh() {
+        Recorder.sync(this)
         CallNotifier.update(this)
         updateProximity()
     }

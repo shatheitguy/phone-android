@@ -79,8 +79,12 @@ object CallNotifier {
         fun build(plain: Boolean) = if (ringing != null) incoming(service, ringing, plain) else ongoing(service, primary!!, plain)
         val fg = runCatching {
             val n = build(plain = false)
-            if (Build.VERSION.SDK_INT >= 30) service.startForeground(Id, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
-            else service.startForeground(Id, n)
+            val phone = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            if (Build.VERSION.SDK_INT >= 30) {
+                val mic = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (!Recorder.active || runCatching { service.startForeground(Id, n, phone or mic) }.isFailure)
+                    service.startForeground(Id, n, phone)
+            } else service.startForeground(Id, n)
         }.isSuccess
         if (!fg) {
             runCatching { nm.notify(Id, build(plain = false)) }.onFailure {

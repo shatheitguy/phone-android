@@ -423,6 +423,7 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
                             Column {
                                 Text(kind(call), fontSize = 15.sp, color = if (call.missed) c.red else c.label)
                                 Recents.duration(call.duration).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 13.sp, color = c.secondary) }
+                                RecordingBadge(call)
                             }
                         }
                     }
@@ -454,11 +455,21 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
                 }
                 Spacer(Modifier.height(16.dp))
             }
+            // Like iPhone: the actions in one card, the poster in its own, Block on its own in red.
             GroupCard {
                 if (x.phones.isNotEmpty()) SimpleRow("Send Message", systemAccent()) { if (x.phones.size > 1) pickNumber = "sms" else sms(ctx, x.phones[0].value) }
                 SimpleRow("Share Contact", systemAccent()) { share(ctx, x) }
+                SimpleRow(if (x.starred) "Remove from Favorites" else "Add to Favorites", systemAccent(), last = true) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { ContactsRepo.setStarred(ctx, x.id, !x.starred) }
+                        store.reloadContacts()
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            GroupCard {
                 Box {
-                    SimpleRow(if (poster != null) "Change Contact Poster" else "Add Contact Poster", systemAccent()) {
+                    SimpleRow(if (poster != null) "Change Contact Poster" else "Add Contact Poster", systemAccent(), last = true) {
                         if (poster != null) posterMenu = true
                         else pickPoster.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
@@ -471,13 +482,10 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
                         },
                     ))
                 }
-                SimpleRow(if (x.starred) "Remove from Favorites" else "Add to Favorites", systemAccent(), last = x.phones.isEmpty()) {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { ContactsRepo.setStarred(ctx, x.id, !x.starred) }
-                        store.reloadContacts()
-                    }
-                }
-                if (x.phones.isNotEmpty() && Blocked.supported(ctx)) {
+            }
+            if (x.phones.isNotEmpty() && Blocked.supported(ctx)) {
+                Spacer(Modifier.height(16.dp))
+                GroupCard {
                     SimpleRow(if (blockedNow) "Unblock this Caller" else "Block this Caller", c.red, last = true) {
                         scope.launch {
                             withContext(Dispatchers.IO) {
@@ -612,6 +620,37 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
         androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly),
     )
     val shownPhoto = newPhoto?.toString() ?: photo.takeUnless { dropPhoto }
+    var ringtone by remember { mutableStateOf<String?>(null) }
+    var ringtoneChanged by remember { mutableStateOf(false) }
+    val ringtoneName by produceState("Default", ringtone) {
+        val r = ringtone
+        value = if (r == null) "Default" else withContext(Dispatchers.IO) {
+            runCatching { android.media.RingtoneManager.getRingtone(ctx, android.net.Uri.parse(r))?.getTitle(ctx) }.getOrNull() ?: "Custom"
+        }
+    }
+    val pickRingtone = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (res.resultCode != android.app.Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        @Suppress("DEPRECATION")
+        val uri = res.data?.getParcelableExtra<android.net.Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        val def = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
+        ringtone = if (uri == null || uri == def || uri == android.provider.Settings.System.DEFAULT_RINGTONE_URI) null else uri.toString()
+        ringtoneChanged = true
+    }
+    fun chooseRingtone() {
+        val i = android.content.Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_RINGTONE)
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Ringtone")
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, android.provider.Settings.System.DEFAULT_RINGTONE_URI)
+            .putExtra(
+                android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                ringtone?.let { android.net.Uri.parse(it) } ?: android.provider.Settings.System.DEFAULT_RINGTONE_URI,
+            )
+        runCatching { pickRingtone.launch(i) }.onFailure { app.toast("No ringtone picker on this phone.") }
+    }
 
     LaunchedEffect(id) {
         if (id != null) {
@@ -619,6 +658,7 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
             if (d != null) {
                 rawId = d.editRawId
                 photo = d.photo
+                ringtone = withContext(Dispatchers.IO) { contactRingtone(ctx, id) }
                 lookup = d.lookupKey
                 given = d.given.ifEmpty { if (d.family.isEmpty()) d.name else "" }
                 family = d.family
@@ -642,6 +682,7 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
                     scope.launch {
                         val edit = ContactEdit(given, family, company, phones.toList(), emails.toList(), addresses.toList(), birthday)
                         val newId = withContext(Dispatchers.IO) { ContactsRepo.save(ctx, edit, if (id == null) null else rawId, account) }
+                        if (newId != null && ringtoneChanged) withContext(Dispatchers.IO) { setContactRingtone(ctx, newId, ringtone) }
                         if (newId != null && (newPhoto != null || dropPhoto)) {
                             val pic = newPhoto
                             val ok = withContext(Dispatchers.IO) {
@@ -681,6 +722,14 @@ fun EditContactScreen(id: Long?, addNumber: String?, back: () -> Unit) {
             MultiField(phones, "phone", PhoneTypes, KeyboardType.Phone)
             Spacer(Modifier.height(20.dp))
             MultiField(emails, "email", EmailTypes, KeyboardType.Email)
+            Spacer(Modifier.height(20.dp))
+            GroupCard {
+                Row(Modifier.fillMaxWidth().tap { chooseRingtone() }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ringtone", fontSize = 17.sp, color = c.label, modifier = Modifier.width(110.dp))
+                    Text(ringtoneName, fontSize = 17.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Icon(IosIcons.ChevronRight, null, tint = c.tertiary, modifier = Modifier.size(14.dp))
+                }
+            }
             Spacer(Modifier.height(20.dp))
             MultiField(addresses, "address", AddressTypes, KeyboardType.Text)
             Spacer(Modifier.height(20.dp))
@@ -846,3 +895,22 @@ fun SelectCircle(on: Boolean) {
 
 /** "My Card" name from last time, so it doesn't pop in after the list. */
 private var myNameCache: String? = null
+
+
+/** The contact's own ringtone (a sound URI), or null for the phone's default. */
+private fun contactRingtone(ctx: android.content.Context, contactId: Long): String? = runCatching {
+    ctx.contentResolver.query(
+        android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, contactId),
+        arrayOf(android.provider.ContactsContract.Contacts.CUSTOM_RINGTONE), null, null, null,
+    )?.use { if (it.moveToFirst()) it.getString(0)?.takeIf { s -> s.isNotBlank() } else null }
+}.getOrNull()
+
+/** Sets (or clears, with null) the contact's ringtone. The Phone app plays it when they call. */
+private fun setContactRingtone(ctx: android.content.Context, contactId: Long, uri: String?) {
+    runCatching {
+        val v = android.content.ContentValues().apply { put(android.provider.ContactsContract.Contacts.CUSTOM_RINGTONE, uri) }
+        ctx.contentResolver.update(
+            android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, contactId), v, null, null,
+        )
+    }
+}

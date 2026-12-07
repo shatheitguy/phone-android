@@ -266,6 +266,7 @@ fun CallInfoScreen(g: RecentGroup, back: () -> Unit) {
                             Text(kind(call), fontSize = 15.sp, color = if (call.missed) c.red else c.label)
                             Recents.duration(call.duration).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 13.sp, color = c.secondary) }
                             Dialer.lineLabel(ctx, call.account)?.let { Text(it, fontSize = 13.sp, color = c.secondary) }
+                            RecordingBadge(call)
                         }
                     }
                 }

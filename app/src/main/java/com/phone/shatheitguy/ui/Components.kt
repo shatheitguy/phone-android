@@ -457,9 +457,15 @@ fun InputDialog(title: String, initial: String, confirm: String, phone: Boolean 
 @Composable
 fun ActionSheet(title: String?, options: List<MenuAction>, onDismiss: () -> Unit) {
     val c = LocalIos.current
-    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    // Edge to edge, so the sheet always sits just above the navigation bar (on the call screen too)
+    // instead of sliding under it and cutting off Cancel.
+    // The navigation bar's height, measured on the screen behind (a dialog window doesn't always get it).
+    val density = LocalDensity.current
+    val behind = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val own = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
         Box(Modifier.fillMaxSize().tap(onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().navigationBarsPadding().padding(10.dp).blockTouches()) {
+            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = maxOf(behind, own, 16.dp) + 8.dp).blockTouches()) {
                 val sheet = if (c.dark) Color(0xFF2C2C2E) else Color(0xFFF9F9F9)
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(sheet)) {
                     if (title != null) {

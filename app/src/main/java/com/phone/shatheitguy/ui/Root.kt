@@ -50,6 +50,7 @@ sealed interface Route {
     data class PickContact(val purpose: PickPurpose) : Route
     data object Settings : Route
     data object BlockedList : Route
+    data object Recordings : Route
 }
 
 class AppState(private val ctx: Context) {
@@ -134,6 +135,7 @@ fun PhoneRoot(app: AppState, store: PhoneStore) {
                             is Route.PickContact -> PickContactScreen(r.purpose, back)
                             Route.Settings -> PhoneSettingsScreen(back)
                             Route.BlockedList -> BlockedScreen(back)
+                            Route.Recordings -> RecordingsScreen(back)
                         }
                     }
                 }

@@ -1,4 +1,6 @@
 <paths>
     <cache-path name="updates" path="updates/" />
     <cache-path name="shared" path="shared/" />
+    <external-files-path name="recordings" path="Recordings/" />
+    <files-path name="recordings_internal" path="Recordings/" />
 </paths>

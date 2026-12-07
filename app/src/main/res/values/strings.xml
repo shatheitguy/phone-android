@@ -1,1 +1,2 @@
-<resources><string name="app_name">Phone</string></resources>
+<resources><string name="app_name">Phone</string>    <string name="record_helper_description">Lets Phone record calls through the microphone without Android muting it. Phone does not read your screen or what you type.</string>
+</resources>
