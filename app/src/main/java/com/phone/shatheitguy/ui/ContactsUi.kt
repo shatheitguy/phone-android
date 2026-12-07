@@ -88,7 +88,12 @@ fun ContactsScreen() {
     val sections = remember(shown) { shown.groupBy { Names.section(it.name) } }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val myName = remember(store.contactsVersion) { if (store.canContacts) ContactsRepo.profileName(ctx) else null }
+    // Read in the background: a provider query while drawing makes the list stutter.
+    val myNameState = produceState(myNameCache, store.contactsVersion) {
+        value = withContext(Dispatchers.IO) { if (store.canContacts) runCatching { ContactsRepo.profileName(ctx) }.getOrNull() else null }
+        myNameCache = value
+    }
+    val myName = myNameState.value
     // Select: tap circles, or drag down them like iPhone; then Share or Delete.
     var selecting by remember { mutableStateOf(false) }
     // Like iOS: selecting hides the tab bar, and Share / Delete take its place.
@@ -658,3 +663,6 @@ fun SelectCircle(on: Boolean) {
         contentAlignment = Alignment.Center,
     ) { if (on) Icon(IosIcons.Check, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
 }
+
+/** "My Card" name from last time, so it doesn't pop in after the list. */
+private var myNameCache: String? = null

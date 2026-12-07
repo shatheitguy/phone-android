@@ -64,7 +64,8 @@ class CallService : InCallService() {
         if (AppPrefs.get(this).int(PrefIncomingStyle, 1) == 0) return true
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         val on = getSystemService(PowerManager::class.java)?.isInteractive == true
-        return locked || !on
+        // Unlocked but just sitting on the home screen: the full call screen too. In an app: a banner.
+        return locked || !on || HomeScreen.showing(this)
     }
 
     private fun refresh() {

@@ -151,7 +151,7 @@ fun CallsScreen() {
             }
             if (filter == CallsFilter.Voicemail && voicemails.isEmpty()) {
                 item { VoicemailEmpty() }
-            } else if (items.isEmpty()) {
+            } else if (items.isEmpty() && store.callsLoaded) {
                 item { EmptyState(if (filter == CallsFilter.Missed) "No Missed Calls" else "No Recent Calls", "Calls you make and receive will appear here.") }
             }
             items(items, key = { it.key }) { it ->

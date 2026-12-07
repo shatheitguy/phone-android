@@ -75,12 +75,20 @@ fun PhoneSettingsScreen(back: () -> Unit) {
             }
         }
         item {
-            SettingsGroup(header = "Calls", footer = "Banner shows incoming calls at the top of the screen while you're using the phone. Calls always fill the screen when it's locked. Slide to Answer shows the iPhone slider on the lock screen instead of the Accept button; press the power button twice to decline.") {
+            SettingsGroup(header = "Calls", footer = "Banner shows incoming calls at the top of the screen while you're in an app. Calls always fill the screen when it's locked. Turn on Full Screen on Home Screen (Usage Access) to get the full call screen when you're on the home screen too. Slide to Answer shows the iPhone slider on the lock screen instead of the Accept button; press the power button twice to decline.") {
                 listOf("Full Screen", "Banner").forEachIndexed { i, label ->
                     SettingsRow(
                         label, chevron = false,
                         trailing = { if (incoming == i) Text("✓", fontSize = 17.sp, color = systemAccent()) },
                     ) { incoming = i; prefs.putInt(CallService.PrefIncomingStyle, i) }
+                }
+                if (incoming == 1) {
+                    val homeOk = remember(tick) { com.phone.shatheitguy.telecom.HomeScreen.allowed(ctx) }
+                    SettingsRow("Full Screen on Home Screen", value = if (homeOk) "On" else "Off") {
+                        runCatching {
+                            ctx.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}")))
+                        }.onFailure { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
+                    }
                 }
                 val slide = prefs.flag(SlideToAnswerPref, true)
                 SettingsToggle("Slide to Answer When Locked", slide) { prefs.setFlag(SlideToAnswerPref, it) }

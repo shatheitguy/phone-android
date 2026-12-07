@@ -110,13 +110,17 @@ object CallNotifier {
         val full = screen(ctx, answer = false)
         val answer = screen(ctx, answer = true)
         val decline = broadcast(ctx, ActionDecline)
-        val quiet = Calls.ringingFullScreen && !locked(ctx)
+        // While you use the phone: a banner. Locked: the full call screen (the full-screen intent)
+        // with no banner on top of it. Once the call screen is showing, the notification stays quiet.
+        val quiet = Calls.screenShowing || (Calls.ringingFullScreen && !locked(ctx))
         val b = Notification.Builder(ctx, if (quiet) ChIncomingQuiet else ChIncoming)
             .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(call.displayName(ctx))
             .setContentText(if (Calls.top.size > 1) "Call waiting" else "Incoming call")
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
+            // Updates (a contact photo arriving, audio changes) must not pop the banner up again.
+            .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(full)
             .setColor(0xFF34C759.toInt())

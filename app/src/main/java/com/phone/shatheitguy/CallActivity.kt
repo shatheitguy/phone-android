@@ -42,6 +42,14 @@ class CallActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         useHighRefreshRate()
+        Calls.screenShowing = true
+        // The call screen is up: turn the incoming-call notification into a quiet one.
+        Calls.service?.let { com.phone.shatheitguy.telecom.CallNotifier.update(it) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Calls.screenShowing = false
     }
 
     private fun handle(i: Intent?) {

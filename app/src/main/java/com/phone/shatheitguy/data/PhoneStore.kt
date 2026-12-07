@@ -28,7 +28,11 @@ class PhoneStore private constructor(private val app: Context) {
         private set
     var missed by mutableIntStateOf(0)
         private set
+    /** Contacts have been read at least once (from the copy on disk or from Android). */
     var loaded by mutableStateOf(false)
+        private set
+    /** Recent calls have been read at least once; until then lists show nothing rather than "No Recents". */
+    var callsLoaded by mutableStateOf(false)
         private set
     /** Bumped whenever contacts change, so open contact cards reload. */
     var contactsVersion by mutableIntStateOf(0)
@@ -52,6 +56,26 @@ class PhoneStore private constructor(private val app: Context) {
     }
     private val callsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = reloadCalls(debounce = true)
+    }
+
+    init {
+        // Show what we had last time straight away; the real data replaces it when it's read.
+        scope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                (if (canContacts) StoreCache.loadContacts(app) else null) to (if (canCalls) StoreCache.loadCalls(app) else null)
+            }
+            cached.first?.let { list -> if (!loaded) applyContacts(list) }
+            cached.second?.let { (list, m) -> if (!callsLoaded) { calls = list; missed = m; callsLoaded = true } }
+        }
+    }
+
+    private fun applyContacts(list: List<ContactSummary>) {
+        contacts = list
+        byNumber = HashMap<String, ContactSummary>().also { m -> list.forEach { c -> c.numbers.forEach { n -> m.putIfAbsent(Numbers.key(n), c) } } }
+        contactsVersion++
+        loaded = true
+        // Names in Recents come from contacts.
+        if (calls.isNotEmpty()) calls = calls.toList()
     }
 
     fun start() {
@@ -80,14 +104,12 @@ class PhoneStore private constructor(private val app: Context) {
         contactsJob?.cancel()
         contactsJob = scope.launch {
             if (debounce) delay(250)
-            if (!canContacts) { contacts = emptyList(); return@launch }
-            val list = withContext(Dispatchers.IO) { runCatching { ContactsRepo.loadAll(app, sortByLast) }.getOrDefault(emptyList()) }
-            contacts = list
-            byNumber = HashMap<String, ContactSummary>().also { m -> list.forEach { c -> c.numbers.forEach { n -> m.putIfAbsent(Numbers.key(n), c) } } }
-            contactsVersion++
-            loaded = true
-            // Names in Recents come from contacts.
-            calls = calls.toList()
+            if (!canContacts) { if (contacts.isNotEmpty()) contacts = emptyList(); loaded = true; return@launch }
+            val list = withContext(Dispatchers.IO) { runCatching { ContactsRepo.loadAll(app, sortByLast) }.getOrNull() } ?: return@launch
+            // Nothing changed (the usual case when coming back to the app): leave the screen alone, no flicker.
+            if (loaded && list == contacts) return@launch
+            applyContacts(list)
+            withContext(Dispatchers.IO) { StoreCache.saveContacts(app, list) }
         }
     }
 
@@ -95,10 +117,13 @@ class PhoneStore private constructor(private val app: Context) {
         callsJob?.cancel()
         callsJob = scope.launch {
             if (debounce) delay(250)
-            if (!canCalls) { calls = emptyList(); missed = 0; return@launch }
+            if (!canCalls) { if (calls.isNotEmpty()) calls = emptyList(); missed = 0; callsLoaded = true; return@launch }
             val (list, m) = withContext(Dispatchers.IO) { CallLogRepo.load(app) to CallLogRepo.unseenMissed(app) }
+            if (m != missed) missed = m
+            if (callsLoaded && list == calls) return@launch
             calls = list
-            missed = m
+            callsLoaded = true
+            withContext(Dispatchers.IO) { StoreCache.saveCalls(app, list, m) }
         }
     }
 

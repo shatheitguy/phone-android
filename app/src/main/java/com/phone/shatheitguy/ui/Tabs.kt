@@ -142,7 +142,7 @@ fun RecentsScreen() {
             return@Column
         }
         if (groups.isEmpty()) {
-            EmptyState(if (missedOnly) "No Missed Calls" else "No Recents", "Calls you make and receive will appear here.")
+            if (store.callsLoaded) EmptyState(if (missedOnly) "No Missed Calls" else "No Recents", "Calls you make and receive will appear here.")
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarSpace + 20.dp)) {

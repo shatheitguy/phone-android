@@ -296,7 +296,22 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String =
 
 // ---------- Contact photos ----------
 
-private val photoCache = LruCache<String, Bitmap>(80)
+/** Contact photos, sized for the screen and kept by memory used (about 24 MB), so scrolling back doesn't reload them. */
+private val photoCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+}
+/** Photos that couldn't be opened, so they aren't tried again on every scroll. */
+private val photoMissing = java.util.Collections.synchronizedSet(HashSet<String>())
+
+/** Reads a photo no bigger than [max] pixels across: big contact photos decode much faster that way. */
+private fun decodePhoto(ctx: android.content.Context, uri: String, max: Int = 256): Bitmap? = runCatching {
+    val u = Uri.parse(uri)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= max && bounds.outHeight / (sample * 2) >= max) sample *= 2
+    ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+}.getOrNull()
 
 /** Loads a contact photo from the contacts provider, cached. */
 @Composable
@@ -304,10 +319,9 @@ fun rememberPhoto(uri: String?): Bitmap? {
     val ctx = LocalContext.current
     var bmp by remember(uri) { mutableStateOf(uri?.let { photoCache.get(it) }) }
     LaunchedEffect(uri) {
-        if (uri == null || bmp != null) return@LaunchedEffect
-        bmp = withContext(Dispatchers.IO) {
-            runCatching { ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
-        }?.also { photoCache.put(uri, it) }
+        if (uri == null || bmp != null || uri in photoMissing) return@LaunchedEffect
+        val b = withContext(Dispatchers.IO) { decodePhoto(ctx, uri) }
+        if (b != null) { photoCache.put(uri, b); bmp = b } else photoMissing += uri
     }
     return bmp
 }
