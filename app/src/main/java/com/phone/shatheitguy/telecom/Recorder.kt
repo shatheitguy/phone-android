@@ -61,6 +61,12 @@ object Recorder {
 
     private var rec: MediaRecorder? = null
     private var temp: File? = null
+    /** Finished pieces of this recording: a new piece starts whenever the call changes speaker/earpiece. */
+    private val parts = ArrayList<File>()
+    private var srcList: List<Int> = emptyList()
+    private var srcIndex = 0
+    private var lastRoute = -1
+    private var restart: Job? = null
     private var name: String = ""
     private var stamp: Long = 0L
     private var probe: Job? = null
@@ -125,7 +131,9 @@ object Recorder {
         call = c
         // Let the call service add the microphone to its foreground work before the mic opens.
         Calls.service?.let { CallNotifier.update(it) }
+        parts.clear()
         val list = sources(ctx)
+        srcList = list
         val first = openFrom(ctx, list, 0, f)
         if (first < 0) {
             f.delete()
@@ -142,6 +150,7 @@ object Recorder {
             Calls.service?.route(android.telecom.CallAudioState.ROUTE_SPEAKER)
             speakerByUs = true
         }
+        lastRoute = Calls.audio?.route ?: -1
         Calls.changed()
         listen(ctx, list, first, f)
         return true
@@ -152,6 +161,7 @@ object Recorder {
         for (i in from until list.size) {
             val r = runCatching { open(ctx, list[i], f) }.getOrNull() ?: continue
             rec = r
+            srcIndex = i
             clear = list[i] == MediaRecorder.AudioSource.VOICE_CALL
             return i
         }
@@ -210,7 +220,37 @@ object Recorder {
         }
     }
 
+    /**
+     * The call moved between speaker, earpiece, headphones or Bluetooth. Many phones lose the call's sound
+     * in the new place while another app holds the microphone, so the microphone is let go for a moment
+     * and the recording carries on in a new piece; the pieces are joined when the call ends.
+     */
+    fun routeChanged(ctx: Context, route: Int) {
+        if (route == lastRoute) return
+        val was = lastRoute
+        lastRoute = route
+        if (!active || was == -1) return
+        // You moved the call yourself: it stays where you put it afterwards.
+        if (route != android.telecom.CallAudioState.ROUTE_SPEAKER) speakerByUs = false
+        if (clear) return
+        probe?.cancel(); probe = null
+        val f = temp ?: return
+        val r = rec
+        rec = null
+        if (r != null && runCatching { r.stop() }.isSuccess && f.length() > 0) parts += f else f.delete()
+        runCatching { r?.release() }
+        temp = null
+        restart?.cancel()
+        restart = scope.launch {
+            delay(700)
+            if (!active) return@launch
+            val next = File(f.parentFile, "part${parts.size}-${f.name}").apply { delete() }
+            if (openFrom(ctx, srcList, srcIndex, next) >= 0) temp = next
+        }
+    }
+
     fun stop(ctx: Context) {
+        restart?.cancel(); restart = null
         probe?.cancel(); probe = null
         val r = rec
         rec = null
@@ -224,18 +264,61 @@ object Recorder {
                 Calls.service?.route(android.telecom.CallAudioState.ROUTE_WIRED_OR_EARPIECE)
         }
         call = null
+        lastRoute = -1
         Calls.service?.let { CallNotifier.update(it) }
         Calls.changed()
-        if (f == null) return
-        if (!ok || f.length() < 1024) { f.delete(); return }
+        val pieces = ArrayList(parts)
+        parts.clear()
+        if (f != null) { if (ok && f.length() > 0) pieces += f else f.delete() }
+        if (pieces.isEmpty()) return
         val n = name
         val app = ctx.applicationContext
         scope.launch {
-            withContext(Dispatchers.IO) { RecordingsStore.publish(app, f, n) }
-            f.delete()
+            withContext(Dispatchers.IO) {
+                val whole = if (pieces.size == 1) pieces[0] else File(pieces[0].parentFile, "joined-$n").also { out ->
+                    out.delete()
+                    if (!join(pieces, out)) pieces.maxByOrNull { it.length() }!!.copyTo(out, overwrite = true)
+                }
+                if (whole.length() >= 1024) RecordingsStore.publish(app, whole, n)
+                whole.delete()
+                pieces.forEach { it.delete() }
+            }
             RecordingsStore.added()
         }
     }
+
+    /** Joins the pieces of one recording (same format) into one file, one after another. */
+    private fun join(pieces: List<File>, out: File): Boolean = runCatching {
+        val muxer = android.media.MediaMuxer(out.path, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var track = -1
+        var offset = 0L
+        val buf = java.nio.ByteBuffer.allocate(512 * 1024)
+        val info = android.media.MediaCodec.BufferInfo()
+        try {
+            for (p in pieces) {
+                val ex = android.media.MediaExtractor()
+                try {
+                    if (runCatching { ex.setDataSource(p.path) }.isFailure || ex.trackCount == 0) continue
+                    ex.selectTrack(0)
+                    if (track < 0) { track = muxer.addTrack(ex.getTrackFormat(0)); muxer.start() }
+                    var last = 0L
+                    while (true) {
+                        val size = ex.readSampleData(buf, 0)
+                        if (size < 0) break
+                        last = ex.sampleTime
+                        info.set(0, size, offset + last, if (ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC != 0) android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                        muxer.writeSampleData(track, buf, info)
+                        ex.advance()
+                    }
+                    offset += last + 25_000
+                } finally { ex.release() }
+            }
+        } finally {
+            if (track >= 0) runCatching { muxer.stop() }
+            muxer.release()
+        }
+        track >= 0
+    }.getOrDefault(false)
 
     private fun number(c: Call) = c.details.handle?.schemeSpecificPart.orEmpty()
 

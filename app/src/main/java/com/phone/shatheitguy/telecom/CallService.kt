@@ -23,6 +23,19 @@ class CallService : InCallService() {
         Calls.service = this
         Calls.onChange = { refresh() }
         CallNotifier.channels(this)
+        registerReceiver(screenOn, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON))
+    }
+
+    /**
+     * Like iPhone: wake the phone during a call and the call screen is there on the lock screen, even if
+     * you'd gone Home before locking it.
+     */
+    private val screenOn = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            val live = Calls.all.any { it.stateOf() != Call.STATE_DISCONNECTED && it.stateOf() != Call.STATE_DISCONNECTING }
+            val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+            if (live && locked && !Calls.screenShowing) runCatching { startActivity(CallActivity.intent(this@CallService)) }
+        }
     }
 
     override fun onCallAdded(call: Call) {
@@ -47,10 +60,12 @@ class CallService : InCallService() {
     @Deprecated("Deprecated in Java")
     override fun onCallAudioStateChanged(audioState: CallAudioState?) {
         Calls.audio = audioState
+        audioState?.let { Recorder.routeChanged(this, it.route) }
         refresh()
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOn) }
         if (Recorder.active) Recorder.stop(this)
         Calls.onChange = null
         if (Calls.service === this) Calls.service = null

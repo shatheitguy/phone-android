@@ -28,6 +28,12 @@ class CallActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         useHighRefreshRate()
         handle(intent)
+        setFinishOnTouchOutside(false)
+        // Back never closes the call screen during a call (it would drop you onto the lock screen);
+        // Home leaves it, and the green bar brings it back.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (Calls.all.isEmpty()) finishAndRemoveTask() }
+        })
         setContent {
             PhoneTheme(lockable = false, forceDark = true) {
                 InCallScreen(onFinish = { finishAndRemoveTask() })
