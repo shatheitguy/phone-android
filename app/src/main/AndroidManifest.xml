@@ -23,10 +23,14 @@
     <!-- Checking GitHub for app updates. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Removing the old Phone app (com.photos.phone) after moving to this one. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <queries>
         <!-- DAVx5 syncs Nextcloud contacts; Settings opens it. -->
         <package android:name="at.bitfire.davdroid" />
+        <!-- The old Phone app, to finish moving to this one. -->
+        <package android:name="com.photos.phone" />
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
@@ -103,7 +107,7 @@
             android:name=".CallActivity"
             android:exported="false"
             android:launchMode="singleInstance"
-            android:taskAffinity="com.photos.phone.call"
+            android:taskAffinity="com.phone.shatheitguy.call"
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
@@ -124,7 +128,7 @@
 
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="com.photos.phone.updates"
+            android:authorities="com.phone.shatheitguy.updates"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
