@@ -303,6 +303,9 @@ private val photoCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
 /** Photos that couldn't be opened, so they aren't tried again on every scroll. */
 private val photoMissing = java.util.Collections.synchronizedSet(HashSet<String>())
 
+/** A photo changed but kept its address: drop what's remembered so it's read again. */
+fun forgetPhotos() { photoCache.evictAll(); photoMissing.clear() }
+
 /** Reads a photo no bigger than [max] pixels across: big contact photos decode much faster that way. */
 private fun decodePhoto(ctx: android.content.Context, uri: String, max: Int = 256): Bitmap? = runCatching {
     val u = Uri.parse(uri)

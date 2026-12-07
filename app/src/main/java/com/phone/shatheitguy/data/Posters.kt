@@ -39,7 +39,7 @@ object Posters {
 
     /** Makes [picture] this contact's poster: cut to a tall phone-screen shape and saved with the contact. */
     fun save(ctx: Context, contactId: Long, rawId: Long, picture: Uri): Boolean = runCatching {
-        val bmp = fit(ctx, picture) ?: return false
+        val bmp = fit(ctx, picture, W, H) ?: return false
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
         val cr = ctx.contentResolver
@@ -60,7 +60,7 @@ object Posters {
     }
 
     /** Reads the picture small enough, then crops its middle to the poster's shape. */
-    private fun fit(ctx: Context, uri: Uri): Bitmap? {
+    private fun fit(ctx: Context, uri: Uri, W: Int, H: Int): Bitmap? {
         val cr = ctx.contentResolver
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, b) }
@@ -78,5 +78,34 @@ object Posters {
         val ch = (H / scale).toInt().coerceAtMost(src.height)
         val crop = Bitmap.createBitmap(src, (src.width - cw) / 2, (src.height - ch) / 2, cw, ch)
         return Bitmap.createScaledBitmap(crop, W, H, true)
+    }
+
+    // ---------- Profile photos ----------
+
+    /**
+     * Sets the contact's own photo (the round picture): saved the standard way, so it shows in
+     * every app and syncs with the contact's account.
+     */
+    fun setPhoto(ctx: Context, rawId: Long, picture: Uri): Boolean = runCatching {
+        val bmp = fit(ctx, picture, 720, 720) ?: return false
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        val target = Uri.withAppendedPath(
+            android.content.ContentUris.withAppendedId(android.provider.ContactsContract.RawContacts.CONTENT_URI, rawId),
+            android.provider.ContactsContract.RawContacts.DisplayPhoto.CONTENT_DIRECTORY,
+        )
+        ctx.contentResolver.openAssetFileDescriptor(target, "rw")?.use { fd ->
+            fd.createOutputStream().use { it.write(out.toByteArray()) }
+        } ?: return false
+        true
+    }.getOrDefault(false)
+
+    fun removePhoto(ctx: Context, contactId: Long) {
+        runCatching {
+            ctx.contentResolver.delete(
+                Data.CONTENT_URI, "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE}=?",
+                arrayOf(contactId.toString(), android.provider.ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE),
+            )
+        }
     }
 }

@@ -248,6 +248,8 @@ fun CallInfoScreen(g: RecentGroup, back: () -> Unit) {
     var blocked by remember { mutableStateOf(false) }
     LaunchedEffect(e.number) { blocked = withContext(Dispatchers.IO) { Blocked.isBlocked(ctx, e.number) } }
     val name = contact?.name ?: e.name ?: if (e.number.isBlank()) "Unknown" else Dialer.format(ctx, e.number)
+    // A saved contact gets their full card (the same one as in Contacts), with Edit at the top.
+    if (contact != null) { ContactCard(contact.id, back, fromRecents = g); return }
     Column(Modifier.fillMaxSize()) {
         TopBar(back) { if (contact != null) GlassPill("Contact") { app.push(Route.Contact(contact.id)) } }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -301,7 +303,7 @@ fun CallInfoScreen(g: RecentGroup, back: () -> Unit) {
     }
 }
 
-private fun kind(e: CallEntry) = when (e.type) {
+internal fun kind(e: CallEntry) = when (e.type) {
     CallEntry.TYPE_INCOMING -> "Incoming Call"
     CallEntry.TYPE_OUTGOING -> if (e.duration > 0) "Outgoing Call" else "Cancelled Call"
     CallEntry.TYPE_MISSED -> "Missed Call"

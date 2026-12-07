@@ -54,6 +54,7 @@ import com.phone.shatheitguy.data.EmailTypes
 import com.phone.shatheitguy.data.Labeled
 import com.phone.shatheitguy.data.Names
 import com.phone.shatheitguy.data.Numbers
+import com.phone.shatheitguy.data.Recents
 import com.phone.shatheitguy.data.PhoneTypes
 import com.phone.shatheitguy.data.T9
 import com.phone.shatheitguy.telecom.Dialer
@@ -315,7 +316,11 @@ private fun AlphabetIndex(letters: List<String>, modifier: Modifier, onLetter: (
 // ---------- Contact card ----------
 
 @Composable
-fun ContactCard(id: Long, back: () -> Unit) {
+/**
+ * A person's card: the same screen in Phone and in Contacts. [fromRecents] is the call you tapped ⓘ on
+ * in Recents, which adds Delete from Recents at the bottom.
+ */
+fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.data.RecentGroup? = null) {
     val app = LocalApp.current
     val store = LocalStore.current
     val ctx = LocalContext.current
@@ -325,7 +330,8 @@ fun ContactCard(id: Long, back: () -> Unit) {
     var gone by remember { mutableStateOf(false) }
     var blockedNow by remember { mutableStateOf(false) }
     var pickNumber by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(id, store.contactsVersion) {
+    var photoTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(id, store.contactsVersion, photoTick) {
         val r = withContext(Dispatchers.IO) { ContactsRepo.detail(ctx, id) }
         if (r == null) gone = true else d = r
         blockedNow = withContext(Dispatchers.IO) { r?.phones?.any { Blocked.isBlocked(ctx, it.value) } == true }
@@ -336,6 +342,20 @@ fun ContactCard(id: Long, back: () -> Unit) {
         value = withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.load(ctx, id) }
     }
     var posterMenu by remember { mutableStateOf(false) }
+    // The round profile picture: tap it (or Add Photo / Edit under it) to choose or remove it.
+    var photoMenu by remember { mutableStateOf(false) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        val raw = d?.editRawId
+        if (uri != null && raw != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.setPhoto(ctx, raw, uri) }
+            if (ok) { forgetPhotos(); photoTick++; store.reloadContacts() } else app.toast("Couldn't use this picture.")
+        } else if (uri != null) app.toast("This contact can't be changed.")
+    }
+    fun choosePhoto() = pickPhoto.launch(
+        androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly),
+    )
     val pickPoster = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -366,6 +386,14 @@ fun ContactCard(id: Long, back: () -> Unit) {
                         ),
                     )
                     Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Avatar(
+                            x.name, x.photo, 72.dp,
+                            Modifier.border(2.dp, Color.White, CircleShape).tap { if (x.photo != null) photoMenu = true else choosePhoto() },
+                        )
+                        Text(
+                            if (x.photo != null) "Edit" else "Add Photo", fontSize = 13.sp, color = Color.White,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 6.dp).tap { if (x.photo != null) photoMenu = true else choosePhoto() },
+                        )
                         Text(
                             x.name, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 24.dp),
@@ -378,8 +406,12 @@ fun ContactCard(id: Long, back: () -> Unit) {
                 }
             } else {
                 Spacer(Modifier.statusBarsPadding().height(64.dp))
-                Avatar(x.name, x.photo, 110.dp)
-                Spacer(Modifier.height(10.dp))
+                Avatar(x.name, x.photo, 110.dp, Modifier.tap { if (x.photo != null) photoMenu = true else choosePhoto() })
+                Text(
+                    if (x.photo != null) "Edit" else "Add Photo", fontSize = 15.sp, color = systemAccent(),
+                    modifier = Modifier.padding(top = 8.dp).tap { if (x.photo != null) photoMenu = true else choosePhoto() },
+                )
+                Spacer(Modifier.height(8.dp))
                 Text(x.name, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                 listOfNotNull(x.jobTitle, x.company).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                     Text(it, fontSize = 15.sp, color = c.secondary)
@@ -396,6 +428,30 @@ fun ContactCard(id: Long, back: () -> Unit) {
                 QuickAction(PhoneIcons.Mail, "mail", mail != null, Modifier.weight(1f)) { mail?.let { email(ctx, it) } }
             }
             Spacer(Modifier.height(16.dp))
+            // Recent calls with this person, newest first, like the iPhone card.
+            val recent = remember(store.calls, x.phones) {
+                if (x.phones.isEmpty()) emptyList()
+                else store.calls.filter { e -> e.number.isNotBlank() && x.phones.any { Numbers.same(it.value, e.number) } }.take(5)
+            }
+            if (recent.isNotEmpty()) {
+                GroupCard {
+                    Text("Recent Calls", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.label, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp))
+                    recent.forEach { call ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            Column(Modifier.width(110.dp)) {
+                                Text(Fmt.day(call.date), fontSize = 13.sp, color = c.secondary)
+                                Text(Fmt.time(call.date), fontSize = 15.sp, color = c.label)
+                            }
+                            Column {
+                                Text(kind(call), fontSize = 15.sp, color = if (call.missed) c.red else c.label)
+                                Recents.duration(call.duration).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 13.sp, color = c.secondary) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+            }
             if (x.phones.isNotEmpty()) {
                 GroupCard {
                     x.phones.forEachIndexed { i, p ->
@@ -455,6 +511,17 @@ fun ContactCard(id: Long, back: () -> Unit) {
                     }
                 }
             }
+            if (fromRecents != null) {
+                Spacer(Modifier.height(16.dp))
+                GroupCard {
+                    SimpleRow("Delete from Recents", c.red, last = true) {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { com.phone.shatheitguy.data.CallLogRepo.delete(ctx, fromRecents.calls.map { it.id }) }
+                            store.reloadCalls(); back()
+                        }
+                    }
+                }
+            }
             if (x.accounts.isNotEmpty()) {
                 Text(
                     "Saved in " + x.accounts.joinToString(", ") { if (it.type == "com.google") "Google (${it.name})" else it.label },
@@ -463,6 +530,17 @@ fun ContactCard(id: Long, back: () -> Unit) {
             }
         }
         TopBar(back) { GlassPill("Edit") { app.push(Route.EditContact(id)) } }
+        if (photoMenu) {
+            ActionSheet(null, listOf(
+                MenuAction("Choose Photo", IosIcons.Photo) { choosePhoto() },
+                MenuAction("Remove Photo", IosIcons.Trash, destructive = true) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { com.phone.shatheitguy.data.Posters.removePhoto(ctx, id) }
+                        forgetPhotos(); photoTick++; store.reloadContacts()
+                    }
+                },
+            )) { photoMenu = false }
+        }
     }
     pickNumber?.let { what ->
         ActionSheet(null, x.phones.map { p ->
