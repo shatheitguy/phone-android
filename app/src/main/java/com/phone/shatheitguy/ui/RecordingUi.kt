@@ -26,7 +26,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import com.phone.shatheitguy.data.CallEntry
 import com.phone.shatheitguy.telecom.Recorder
 import com.phone.shatheitguy.telecom.Recording
@@ -53,13 +52,9 @@ fun RecordingBadge(call: CallEntry) {
     val list = rememberRecordings()
     val r = remember(list, call) { RecordingsStore.forCall(list, call.number, call.date, call.duration) } ?: return
     var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.padding(top = 4.dp).clip(CircleShape).background(c.fill).tap { open = true }.padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(IosIcons.Play, null, tint = systemAccent(), modifier = Modifier.size(12.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Recording", fontSize = 13.sp, color = systemAccent())
+    // A round play button at the end of the row, like a voicemail.
+    Box(Modifier.size(34.dp).clip(CircleShape).background(c.fill).tap { open = true }, contentAlignment = Alignment.Center) {
+        Icon(IosIcons.Play, null, tint = systemAccent(), modifier = Modifier.size(14.dp))
     }
     if (open) RecordingPlayer(r, store.nameFor(call) ?: call.number.ifBlank { "Unknown" }) { open = false }
 }
@@ -69,7 +64,7 @@ fun RecordingBadge(call: CallEntry) {
 fun RecordingPlayer(r: Recording, title: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val c = LocalIos.current
-    val player = remember(r) { runCatching { MediaPlayer().apply { setDataSource(r.file.absolutePath); prepare() } }.getOrNull() }
+    val player = remember(r) { runCatching { MediaPlayer().apply { setDataSource(ctx, r.uri); prepare() } }.getOrNull() }
     var playing by remember { mutableStateOf(false) }
     var pos by remember { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -107,8 +102,7 @@ fun RecordingPlayer(r: Recording, title: String, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Icon(IosIcons.Share, null, tint = systemAccent(), modifier = Modifier.size(26.dp).tap {
-                        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", r.file)
-                        val send = Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+                        val send = Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, r.uri)
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         runCatching { ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     })
@@ -130,7 +124,7 @@ fun RecordingPlayer(r: Recording, title: String, onDismiss: () -> Unit) {
         ConfirmDialog("Delete Recording?", "This recording will be deleted.", "Delete", onDismiss = { confirmDelete = false }) {
             confirmDelete = false
             player?.let { runCatching { it.stop() } }
-            RecordingsStore.delete(r)
+            RecordingsStore.delete(ctx, r)
             onDismiss()
         }
     }
@@ -147,12 +141,12 @@ fun RecordingsScreen(back: () -> Unit) {
     SettingsPage("Recordings", back) {
         if (list.isEmpty()) item {
             Text(
-                "No recordings yet. Tap Record during a call, or turn on Record Calls Automatically.",
+                "No recordings yet. Tap Record during a call, or turn on Record Calls Automatically. Recordings are saved in the Recordings/Call folder.",
                 fontSize = 15.sp, color = c.secondary, textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(32.dp),
             )
         } else item {
-            SettingsGroup(footer = "${list.size} recording${if (list.size == 1) "" else "s"}") {
+            SettingsGroup(footer = "${list.size} recording${if (list.size == 1) "" else "s"} in the Recordings/Call folder, also in Files.") {
                 list.forEachIndexed { i, r ->
                     SettingsRow(title(r), value = "${Fmt.day(r.start)} ${Fmt.time(r.start)}", last = i == list.lastIndex) { open = r }
                 }
@@ -184,7 +178,7 @@ fun CallRecordingSettings(tick: Int) {
     SettingsGroup(
         header = "Call Recording",
         footer = if (clear) "Phone is installed as a system app, so it records both sides of the call clearly."
-        else "Phone records through the microphone: you clearly, the other person best on speaker. Turn on Recording Helper so Android doesn't mute it. For clear recordings of both sides on a rooted phone, install the Phone Recorder Magisk module from the Phone website.",
+        else "Phone records through the microphone: you clearly, the other person best on speaker. Turn on Recording Helper so Android doesn't mute it. Recordings are saved in the Recordings/Call folder. For clear recordings of both sides on a rooted phone, install the Phone Recorder Magisk module from the Phone website.",
     ) {
         SettingsToggle("Record Calls Automatically", mode != 0) { on -> choose(if (on) 1 else 0) }
         if (mode != 0) {

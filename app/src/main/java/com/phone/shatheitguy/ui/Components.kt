@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -488,18 +489,35 @@ fun ActionSheet(title: String?, options: List<MenuAction>, onDismiss: () -> Unit
 
 /**
  * A dialog pinned to the bottom of the screen, sized to its content, like an iPhone action sheet.
- * Android lays a bottom window out above the navigation bar itself, so nothing ends up under it
- * (on the call screen too). Tapping outside closes it.
+ * Android doesn't always keep a dialog window off the navigation bar, so this measures where the
+ * bar starts on the screen behind and lifts the sheet exactly above it. Tapping outside closes it.
  */
 @Composable
 fun BottomSheetDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val host = androidx.compose.ui.platform.LocalView.current.rootView
+    val navBehind = WindowInsets.navigationBars.getBottom(density)
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val view = androidx.compose.ui.platform.LocalView.current
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         SideEffect {
             window?.setGravity(android.view.Gravity.BOTTOM)
             window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) { content() }
+        // Start lifted by the bar's height (never under it), then adjust to what's really needed.
+        var lift by remember { mutableIntStateOf(navBehind) }
+        Box(
+            Modifier.fillMaxWidth()
+                .onGloballyPositioned {
+                    val h = IntArray(2).also { host.getLocationOnScreen(it) }
+                    val navTop = h[1] + host.height - navBehind
+                    val me = IntArray(2).also { view.getLocationOnScreen(it) }
+                    val need = (me[1] + view.height - navTop).coerceAtLeast(0)
+                    if (need != lift) lift = need
+                }
+                .padding(bottom = with(density) { lift.toDp() }),
+            contentAlignment = Alignment.BottomCenter,
+        ) { content() }
     }
 }
 

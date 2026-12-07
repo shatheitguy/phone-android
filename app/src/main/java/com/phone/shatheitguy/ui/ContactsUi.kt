@@ -415,16 +415,16 @@ fun ContactCard(id: Long, back: () -> Unit, fromRecents: com.phone.shatheitguy.d
                 GroupCard {
                     Text("Recent Calls", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.label, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp))
                     recent.forEach { call ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.width(110.dp)) {
                                 Text(Fmt.day(call.date), fontSize = 13.sp, color = c.secondary)
                                 Text(Fmt.time(call.date), fontSize = 15.sp, color = c.label)
                             }
-                            Column {
+                            Column(Modifier.weight(1f)) {
                                 Text(kind(call), fontSize = 15.sp, color = if (call.missed) c.red else c.label)
                                 Recents.duration(call.duration).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 13.sp, color = c.secondary) }
-                                RecordingBadge(call)
                             }
+                            RecordingBadge(call)
                         }
                     }
                     Spacer(Modifier.height(8.dp))

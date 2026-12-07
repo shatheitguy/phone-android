@@ -1,25 +1,42 @@
 package com.phone.shatheitguy.telecom
 
 import android.Manifest
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.telecom.Call
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.phone.shatheitguy.ui.AppPrefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Call recording, automatic or with the Record button.
+ * Call recording, automatic or with the Record button. Recordings are saved in the phone's
+ * Recordings/Call folder, so they show up in Files too.
  *
  * When Phone is installed as a system app (the Magisk module on a rooted phone) it records the call
- * itself: both sides, clear. Otherwise it records the microphone, which hears you clearly and the other
- * person best on speaker; the Recording Helper (an accessibility service) keeps Android from muting it.
+ * itself: both sides, clear. Otherwise it records the microphone. Android silences some microphone
+ * modes during a call, so Phone listens for a moment and moves to the next mode if it only gets silence.
  */
 object Recorder {
     /** Settings: 0 off, 1 all calls, 2 unknown callers, 3 contacts. */
@@ -38,13 +55,15 @@ object Recorder {
         private set
 
     private var rec: MediaRecorder? = null
-    private var file: File? = null
+    private var temp: File? = null
+    private var name: String = ""
+    private var stamp: Long = 0L
+    private var probe: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     /** Calls automatic recording already looked at (so stopping by hand isn't undone). */
     private val handled = HashSet<Call>()
 
     val active get() = call != null
-
-    fun dir(ctx: Context): File = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "Recordings").apply { mkdirs() }
 
     fun canRecord(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -74,34 +93,83 @@ object Recorder {
 
     fun toggle(ctx: Context, c: Call) { if (call === c) stop(ctx) else start(ctx, c) }
 
+    private fun sources(ctx: Context) = buildList {
+        if (canRecordClearly(ctx)) add(MediaRecorder.AudioSource.VOICE_CALL)
+        add(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        add(MediaRecorder.AudioSource.MIC)
+        add(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+        add(MediaRecorder.AudioSource.CAMCORDER)
+    }
+
     fun start(ctx: Context, c: Call): Boolean {
         if (active) stop(ctx)
         if (!canRecord(ctx)) return false
         handled += c
-        val stamp = System.currentTimeMillis()
-        val digits = number(c).filter { it.isDigit() || it == '+' }.ifEmpty { "unknown" }
-        val f = File(dir(ctx), "${stamp}_$digits.m4a")
+        stamp = System.currentTimeMillis()
+        val who = Calls.caller(c)?.name ?: number(c).ifBlank { "Unknown" }
+        name = fileName(who, stamp, number(c))
+        val f = File(ctx.cacheDir, "recording/$name").apply { parentFile?.mkdirs(); delete() }
         call = c
         // Let the call service add the microphone to its foreground work before the mic opens.
         Calls.service?.let { CallNotifier.update(it) }
-        val sources = buildList {
-            if (canRecordClearly(ctx)) add(MediaRecorder.AudioSource.VOICE_CALL)
-            add(MediaRecorder.AudioSource.MIC)
-            add(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-        }
-        for (src in sources) {
-            val r = runCatching { open(ctx, src, f) }.getOrNull() ?: continue
-            rec = r; file = f
-            clear = src == MediaRecorder.AudioSource.VOICE_CALL
-            startedAt = SystemClock.elapsedRealtime()
+        val list = sources(ctx)
+        val first = openFrom(ctx, list, 0, f)
+        if (first < 0) {
+            f.delete()
+            call = null
+            Calls.service?.let { CallNotifier.update(it) }
             Calls.changed()
-            return true
+            return false
         }
-        f.delete()
-        call = null
-        Calls.service?.let { CallNotifier.update(it) }
+        temp = f
+        startedAt = SystemClock.elapsedRealtime()
         Calls.changed()
-        return false
+        listen(ctx, list, first, f)
+        return true
+    }
+
+    /** Opens the first source from [from] on that works; its index, or -1. */
+    private fun openFrom(ctx: Context, list: List<Int>, from: Int, f: File): Int {
+        for (i in from until list.size) {
+            val r = runCatching { open(ctx, list[i], f) }.getOrNull() ?: continue
+            rec = r
+            clear = list[i] == MediaRecorder.AudioSource.VOICE_CALL
+            return i
+        }
+        return -1
+    }
+
+    /**
+     * Android gives a silenced microphone pure digital silence. If that's all we hear for a couple of
+     * seconds, start over with the next microphone mode.
+     */
+    private fun listen(ctx: Context, list: List<Int>, index: Int, f: File) {
+        probe?.cancel()
+        probe = scope.launch {
+            delay(400)
+            runCatching { rec?.maxAmplitude }
+            var heard = false
+            repeat(10) {
+                delay(250)
+                if ((runCatching { rec?.maxAmplitude }.getOrNull() ?: 0) > 0) heard = true
+            }
+            if (heard || !active) return@launch
+            if (index + 1 < list.size) {
+                runCatching { rec?.stop() }
+                runCatching { rec?.release() }
+                rec = null
+                f.delete()
+                val next = openFrom(ctx, list, index + 1, f)
+                if (next >= 0) { listen(ctx, list, next, f); return@launch }
+                // Nothing else opens: go back to the first mode so at least your side may be heard.
+                openFrom(ctx, list, 0, f)
+            }
+            Toast.makeText(
+                ctx,
+                "Android is muting the microphone during calls. Turn on Recording Helper in Phone ▸ Settings ▸ Call Recording.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     private fun open(ctx: Context, src: Int, f: File): MediaRecorder {
@@ -124,50 +192,125 @@ object Recorder {
     }
 
     fun stop(ctx: Context) {
+        probe?.cancel(); probe = null
         val r = rec
         rec = null
-        val f = file
-        file = null
+        val f = temp
+        temp = null
         val ok = r != null && runCatching { r.stop() }.isSuccess
         runCatching { r?.release() }
-        if (!ok || (f != null && f.length() < 1024)) f?.delete()
         call = null
         Calls.service?.let { CallNotifier.update(it) }
         Calls.changed()
-        if (ok && f != null && f.exists()) RecordingsStore.added()
+        if (f == null) return
+        if (!ok || f.length() < 1024) { f.delete(); return }
+        val n = name
+        val app = ctx.applicationContext
+        scope.launch {
+            withContext(Dispatchers.IO) { RecordingsStore.publish(app, f, n) }
+            f.delete()
+            RecordingsStore.added()
+        }
     }
 
     private fun number(c: Call) = c.details.handle?.schemeSpecificPart.orEmpty()
+
+    /** "Ancil 2026-12-07 18.17.42 +971567232006.m4a": readable in Files, and matched back to the call. */
+    fun fileName(who: String, at: Long, number: String): String {
+        val safe = who.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().take(60).ifEmpty { "Call" }
+        val time = SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date(at))
+        val digits = number.filter { it.isDigit() || it == '+' }.ifEmpty { "unknown" }
+        return "$safe $time $digits.m4a"
+    }
 }
 
 /** A saved recording: when it started and with which number. */
-data class Recording(val file: File, val start: Long, val number: String) {
-    val name: String get() = file.name
-}
+data class Recording(val uri: Uri, val start: Long, val number: String, val name: String)
 
-/** The recordings on disk, matched to calls by number and time. */
+/** The recordings in Recordings/Call, matched to calls by number and time. */
 object RecordingsStore {
     var version by mutableLongStateOf(0L)
         private set
 
     fun added() { version++ }
 
-    fun all(ctx: Context): List<Recording> =
-        (Recorder.dir(ctx).listFiles() ?: emptyArray())
-            .filter { it.isFile && it.name.endsWith(".m4a") }
-            .mapNotNull { f ->
-                val base = f.name.removeSuffix(".m4a")
-                val start = base.substringBefore('_').toLongOrNull() ?: return@mapNotNull null
-                Recording(f, start, base.substringAfter('_', "").takeUnless { it == "unknown" }.orEmpty())
-            }
-            .sortedByDescending { it.start }
+    /** Recordings/Call (Android 12+); Music/Call Recordings before that, the only place audio could go. */
+    private val folder: String
+        get() = if (Build.VERSION.SDK_INT >= 31) "${Environment.DIRECTORY_RECORDINGS}/Call/" else "${Environment.DIRECTORY_MUSIC}/Call Recordings/"
 
-    /** The recording made during a call that started at [callStart] and lasted [durationSec]. */
-    fun forCall(list: List<Recording>, number: String, callStart: Long, durationSec: Long): Recording? =
-        list.firstOrNull {
-            it.start >= callStart - 5_000 && it.start <= callStart + durationSec * 1000 + 60_000 &&
-                (number.isBlank() || it.number.isBlank() || com.phone.shatheitguy.data.Numbers.same(it.number, number))
+    private val collection: Uri
+        get() = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+    /** Copies a finished recording into the shared folder. */
+    fun publish(ctx: Context, f: File, name: String): Uri? = runCatching {
+        val cr = ctx.contentResolver
+        val v = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+            put(MediaStore.Audio.Media.RELATIVE_PATH, folder)
+            put(MediaStore.Audio.Media.IS_PENDING, 1)
+            if (Build.VERSION.SDK_INT >= 31) put(MediaStore.Audio.Media.IS_RECORDING, 1)
         }
+        val uri = cr.insert(collection, v) ?: return@runCatching null
+        cr.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+        cr.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+        uri
+    }.getOrNull()
 
-    fun delete(r: Recording) { r.file.delete(); version++ }
+    fun all(ctx: Context): List<Recording> {
+        migrate(ctx)
+        val out = ArrayList<Recording>()
+        runCatching {
+            ctx.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DATE_ADDED),
+                "${MediaStore.Audio.Media.RELATIVE_PATH} = ?", arrayOf(folder), null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val n = c.getString(1) ?: continue
+                    val (start, num) = parse(n) ?: (c.getLong(2) * 1000 to "")
+                    out += Recording(ContentUris.withAppendedId(collection, id), start, num, n)
+                }
+            }
+        }
+        return out.sortedByDescending { it.start }
+    }
+
+    private val pattern = Regex("""(\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}) (\S+)\.m4a$""")
+
+    private fun parse(n: String): Pair<Long, String>? {
+        val m = pattern.find(n) ?: return null
+        val t = runCatching { SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).parse(m.groupValues[1])?.time }.getOrNull() ?: return null
+        return t to m.groupValues[2].takeUnless { it == "unknown" }.orEmpty()
+    }
+
+    /** Recordings from Phone 1.7.0–1.7.1 (kept inside the app) move to Recordings/Call. */
+    private fun migrate(ctx: Context) {
+        val old = File(ctx.getExternalFilesDir(null) ?: return, "Recordings")
+        old.listFiles()?.filter { it.name.endsWith(".m4a") }?.forEach { f ->
+            val base = f.name.removeSuffix(".m4a")
+            val at = base.substringBefore('_').toLongOrNull() ?: f.lastModified()
+            val num = base.substringAfter('_', "").takeUnless { it == "unknown" }.orEmpty()
+            if (publish(ctx, f, Recorder.fileName(num.ifEmpty { "Call" }, at, num)) != null) f.delete()
+        }
+    }
+
+    /**
+     * The recording made during this call. The call log's time is when the call started (dialling or
+     * ringing) and its duration is the talk time, so a recording starts within that, plus ringing.
+     * Calls that never connected have no recording.
+     */
+    fun forCall(list: List<Recording>, number: String, callStart: Long, durationSec: Long): Recording? {
+        if (durationSec <= 0) return null
+        return list.filter {
+            it.start >= callStart - 3_000 && it.start <= callStart + durationSec * 1000 + 90_000 &&
+                (number.isBlank() || it.number.isBlank() || com.phone.shatheitguy.data.Numbers.same(it.number, number))
+        }.minByOrNull { kotlin.math.abs(it.start - callStart) }
+    }
+
+    fun delete(ctx: Context, r: Recording) {
+        runCatching { ctx.contentResolver.delete(r.uri, null, null) }
+        version++
+    }
 }

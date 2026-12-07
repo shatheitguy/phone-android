@@ -260,14 +260,14 @@ fun CallInfoScreen(g: RecentGroup, back: () -> Unit) {
             GroupCard {
                 Text(Fmt.day(e.date), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.label, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp))
                 g.calls.forEach { call ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(Fmt.time(call.date), fontSize = 15.sp, color = c.label, modifier = Modifier.width(90.dp))
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text(kind(call), fontSize = 15.sp, color = if (call.missed) c.red else c.label)
                             Recents.duration(call.duration).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 13.sp, color = c.secondary) }
                             Dialer.lineLabel(ctx, call.account)?.let { Text(it, fontSize = 13.sp, color = c.secondary) }
-                            RecordingBadge(call)
                         }
+                        RecordingBadge(call)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
