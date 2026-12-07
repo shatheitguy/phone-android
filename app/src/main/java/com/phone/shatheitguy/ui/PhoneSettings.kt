@@ -40,7 +40,7 @@ fun PhoneSettingsScreen(back: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     val isDefault = remember(tick) { Dialer.isDefault(ctx) }
     val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
-    var incoming by remember { mutableIntStateOf(prefs.int(CallService.PrefIncomingStyle, 0)) }
+    var incoming by remember { mutableIntStateOf(prefs.int(CallService.PrefIncomingStyle, 1)) }
     val nm = ctx.getSystemService(NotificationManager::class.java)
     val canFullScreen = remember(tick) { Build.VERSION.SDK_INT < 34 || nm?.canUseFullScreenIntent() == true }
     val notifications = remember(tick) { nm?.areNotificationsEnabled() == true }
@@ -75,7 +75,7 @@ fun PhoneSettingsScreen(back: () -> Unit) {
             }
         }
         item {
-            SettingsGroup(header = "Calls", footer = "Banner shows incoming calls at the top of the screen while you're using the phone. Calls always fill the screen when it's locked. Slide to Answer shows the iPhone slider on the lock screen instead of the Accept button; press the power button twice to decline. Camera Island shows calls around the front camera, like Dynamic Island (needs Display over other apps).") {
+            SettingsGroup(header = "Calls", footer = "Banner shows incoming calls at the top of the screen while you're using the phone. Calls always fill the screen when it's locked. Slide to Answer shows the iPhone slider on the lock screen instead of the Accept button; press the power button twice to decline.") {
                 listOf("Full Screen", "Banner").forEachIndexed { i, label ->
                     SettingsRow(
                         label, chevron = false,
@@ -84,8 +84,6 @@ fun PhoneSettingsScreen(back: () -> Unit) {
                 }
                 val slide = prefs.flag(SlideToAnswerPref, true)
                 SettingsToggle("Slide to Answer When Locked", slide) { prefs.setFlag(SlideToAnswerPref, it) }
-                var island by remember { mutableStateOf(Island.enabled(ctx) && Island.allowed(ctx)) }
-                SettingsToggle("Camera Island", island) { Island.setEnabled(ctx, it); island = it }
                 SettingsRow("Calling Accounts") {
                     runCatching { ctx.startActivity(Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS)) }
                         .onFailure { runCatching { ctx.startActivity(Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)) } }

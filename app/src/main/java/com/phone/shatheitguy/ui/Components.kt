@@ -508,3 +508,25 @@ fun EmptyState(title: String, message: String, action: String? = null, onAction:
         }
     }
 }
+
+/** The iOS 26 glass switch, like All / Missed in Recents: the chosen side sits in a darker pill. */
+@Composable
+fun GlassSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val c = LocalIos.current
+    val (bg, border, fg) = glass()
+    Row(
+        Modifier.height(46.dp).shadow(8.dp, CircleShape, clip = false).clip(CircleShape).background(bg)
+            .border(0.5.dp, border, CircleShape).padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEachIndexed { i, o ->
+            val on = i == selected
+            Box(
+                Modifier.fillMaxHeight().clip(CircleShape)
+                    .background(if (on) (if (c.dark) Color(0xFF0B0B0C) else Color(0xFFE3E3E8)) else Color.Transparent)
+                    .tap { onSelect(i) }.padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(o, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1) }
+        }
+    }
+}

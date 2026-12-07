@@ -80,29 +80,59 @@ fun CallsScreen() {
         (Recents.group(calls).map { CallsItem.Call(it) } + vms.map { CallsItem.Vm(it) }).sortedByDescending { it.date }
     }
     var chooseFor by remember { mutableStateOf<ContactSummary?>(null) }
+    // Edit: tap circles, or drag down them, then delete those calls.
+    var editing by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val targets = rememberDragSelectTargets()
+    val callKeys = remember(items) { items.filterIsInstance<CallsItem.Call>().map { it.key } }
+    fun endEdit() { editing = false; picked = emptySet() }
+    androidx.activity.compose.BackHandler(enabled = editing) { endEdit() }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        LargeTitle(if (filter == CallsFilter.All) "Calls" else filter.label) {
-            Box {
-                GlassCircle(IosIcons.More, tint = if (filter != CallsFilter.All) systemAccent() else null) { menu = true }
+        // Like iOS Recents: Edit, the All / Missed switch, and the filter menu.
+        Box(Modifier.fillMaxWidth().statusBarsPadding().height(58.dp).padding(horizontal = 16.dp)) {
+            Box(Modifier.align(Alignment.CenterStart)) {
+                if (editing) GlassPill("Done", color = systemAccent()) { endEdit() }
+                else GlassPill("Edit") { editing = true; picked = emptySet() }
+            }
+            Box(Modifier.align(Alignment.Center)) {
+                GlassSegmented(listOf("All", "Missed"), if (filter == CallsFilter.Missed) 1 else 0) {
+                    filter = if (it == 1) CallsFilter.Missed else CallsFilter.All
+                }
+            }
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                GlassCircle(IosIcons.Filter, tint = if (filter == CallsFilter.Voicemail) systemAccent() else null) { menu = true }
                 val updateAction = rememberUpdateAction()
                 IosMenu(menu, { menu = false }, buildList {
-                    CallsFilter.entries.forEach { f -> add(MenuAction(f.label, null, checked = filter == f) { filter = f }) }
+                    add(MenuAction("All Calls", PhoneIcons.Handset, checked = filter == CallsFilter.All) { filter = CallsFilter.All })
+                    add(MenuAction("Missed", PhoneIcons.Incoming, checked = filter == CallsFilter.Missed) { filter = CallsFilter.Missed })
+                    add(MenuAction("Voicemail", PhoneIcons.Voicemail, checked = filter == CallsFilter.Voicemail) { filter = CallsFilter.Voicemail })
                     add(MenuAction("Call Voicemail", PhoneIcons.Voicemail, divider = true) { Dialer.callVoicemail(ctx) })
+                    add(MenuAction("New Contact", PhoneIcons.PersonAdd) { app.push(Route.EditContact(null)) })
                     add(MenuAction("Classic Layout", PhoneIcons.Keypad) { AppPrefs.get(ctx).setFlag(AppState.ClassicLayout, true) })
                     add(MenuAction("Clear All Recents", IosIcons.Trash, destructive = true, divider = true) { confirmClear = true })
-                    add(MenuAction("Settings", IosIcons.Sliders) { app.push(Route.Settings) })
+                    add(MenuAction("Settings", IosIcons.Sliders, divider = true) { app.push(Route.Settings) })
                     add(updateAction)
                 })
             }
-            GlassCircle(PhoneIcons.PersonAdd) { app.push(Route.EditContact(null)) }
         }
+        Text(
+            when { editing && picked.isNotEmpty() -> "${picked.size} Selected"; filter == CallsFilter.Voicemail -> "Voicemail"; else -> "Recents" },
+            fontSize = 34.sp, fontWeight = FontWeight.Bold, color = c.label, letterSpacing = (-0.5).sp,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
+        )
         if (!store.canCalls) {
             EmptyState("No Access to Calls", "Allow Phone to read your call history to see it here.", "Allow Access") { openAppSettings(ctx) }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = TabBarSpace + 20.dp)) {
-            if (filter == CallsFilter.All && store.canContacts) {
+        LazyColumn(
+            Modifier.fillMaxSize().dragToSelect(editing, listState, targets, callKeys, picked, { picked = it }),
+            state = listState,
+            contentPadding = PaddingValues(bottom = TabBarSpace + if (editing) 80.dp else 20.dp),
+        ) {
+            if (filter == CallsFilter.All && store.canContacts && !editing) {
                 item(key = "favs") {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -125,7 +155,12 @@ fun CallsScreen() {
             }
             items(items, key = { it.key }) { it ->
                 when (it) {
-                    is CallsItem.Call -> RecentRow(it.g, multiSim)
+                    is CallsItem.Call -> if (editing) {
+                        val k = it.key
+                        RecentRow(it.g, multiSim, Modifier.selectTarget(targets, k), select = k in picked) {
+                            picked = if (k in picked) picked - k else picked + k
+                        }
+                    } else RecentRow(it.g, multiSim)
                     is CallsItem.Vm -> VoicemailRow(it.v, playing == it.v.id) {
                         player[0]?.release(); player[0] = null
                         if (playing == it.v.id) { playing = null } else {
@@ -135,6 +170,23 @@ fun CallsScreen() {
                             playing = if (player[0] != null) it.v.id else null
                         }
                     }
+                }
+            }
+        }
+    }
+        // Edit bar, like Messages: Clear All on the left, delete the chosen calls on the right.
+        if (editing) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = TabBarSpace - 40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassPill("Clear All") { confirmClear = true }
+                Spacer(Modifier.weight(1f))
+                val on = picked.isNotEmpty()
+                GlassCircle(IosIcons.Trash, tint = if (on) c.red else c.tertiary, enabled = on) {
+                    val ids = items.filterIsInstance<CallsItem.Call>().filter { it.key in picked }.flatMap { it.g.calls.map { e -> e.id } }
+                    scope.launch { withContext(Dispatchers.IO) { CallLogRepo.delete(ctx, ids) }; store.reloadCalls(); endEdit() }
                 }
             }
         }

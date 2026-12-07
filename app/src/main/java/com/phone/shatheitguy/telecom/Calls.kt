@@ -28,6 +28,8 @@ object Calls {
     var version by mutableIntStateOf(0)
         private set
     var service: CallService? = null
+    /** The ringing call took over the screen, so its notification mustn't pop up as well. */
+    var ringingFullScreen = false
     private val callers = HashMap<String, Caller>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     var onChange: (() -> Unit)? = null

@@ -19,11 +19,13 @@ import com.phone.shatheitguy.R
 object CallNotifier {
     private const val ChIncoming = "incoming_calls"
     private const val ChOngoing = "ongoing_calls"
-    /** Incoming calls already showing in the camera island: no pop-up banner as well. */
-    private const val ChIncomingQuiet = "incoming_calls_island"
+    /** An incoming call that already fills the screen: listed, but no pop-up banner. */
+    private const val ChIncomingQuiet = "incoming_calls_quiet"
     private const val Id = 1
     const val ActionDecline = "com.phone.shatheitguy.DECLINE"
     const val ActionHangUp = "com.phone.shatheitguy.HANG_UP"
+    const val ActionMute = "com.phone.shatheitguy.MUTE"
+    const val ActionSpeaker = "com.phone.shatheitguy.SPEAKER"
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
@@ -35,8 +37,9 @@ object CallNotifier {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
+        runCatching { nm.deleteNotificationChannel("incoming_calls_island") }
         nm.createNotificationChannel(
-            NotificationChannel(ChIncomingQuiet, "Incoming Calls in the Island", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(ChIncomingQuiet, "Incoming Calls (Full Screen)", NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -50,6 +53,10 @@ object CallNotifier {
             },
         )
     }
+
+    private fun locked(ctx: Context) =
+        ctx.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true ||
+            ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive != true
 
     fun cancel(ctx: Context) {
         ctx.getSystemService(NotificationManager::class.java)?.cancel(Id)
@@ -88,7 +95,7 @@ object CallNotifier {
         val full = screen(ctx, answer = false)
         val answer = screen(ctx, answer = true)
         val decline = broadcast(ctx, ActionDecline)
-        val quiet = com.phone.shatheitguy.ui.CallIsland.ringingInIsland
+        val quiet = Calls.ringingFullScreen && !locked(ctx)
         val b = Notification.Builder(ctx, if (quiet) ChIncomingQuiet else ChIncoming)
             .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(call.displayName(ctx))
@@ -98,7 +105,7 @@ object CallNotifier {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(full)
             .setColor(0xFF34C759.toInt())
-        if (!quiet) b.setFullScreenIntent(full, true)
+        b.setFullScreenIntent(full, true)
         if (Build.VERSION.SDK_INT >= 31) {
             b.setStyle(Notification.CallStyle.forIncomingCall(person(ctx, call), decline, answer))
         } else {
@@ -126,7 +133,19 @@ object CallNotifier {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(screen(ctx, answer = false))
             .setColor(0xFF34C759.toInt())
-            .addAction(Notification.Action.Builder(null, "Hang Up", broadcast(ctx, ActionHangUp)).build())
+        // Mute and Speaker too, so the island (and the notification) can work the call.
+        if (st == Call.STATE_ACTIVE || st == Call.STATE_HOLDING) {
+            val muted = Calls.audio?.isMuted == true
+            val speaker = Calls.audio?.route == android.telecom.CallAudioState.ROUTE_SPEAKER
+            b.addAction(Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", broadcast(ctx, ActionMute)).build())
+            b.addAction(Notification.Action.Builder(null, if (speaker) "Speaker Off" else "Speaker", broadcast(ctx, ActionSpeaker)).build())
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setStyle(Notification.CallStyle.forOngoingCall(person(ctx, call), broadcast(ctx, ActionHangUp)))
+        } else {
+            b.addAction(Notification.Action.Builder(null, "Hang Up", broadcast(ctx, ActionHangUp)).build())
+        }
+        com.phone.shatheitguy.ui.LiveUpdate.promote(b, null)
         val connected = call.details.connectTimeMillis
         if (st == Call.STATE_ACTIVE && connected > 0) {
             b.setUsesChronometer(true).setShowWhen(true).setWhen(connected)
@@ -141,6 +160,11 @@ class CallActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             CallNotifier.ActionDecline -> Calls.ringing?.reject(false, null)
             CallNotifier.ActionHangUp -> (Calls.active ?: Calls.primary)?.disconnect()
+            CallNotifier.ActionMute -> Calls.service?.mute(Calls.audio?.isMuted != true)
+            CallNotifier.ActionSpeaker -> Calls.service?.route(
+                if (Calls.audio?.route == android.telecom.CallAudioState.ROUTE_SPEAKER) android.telecom.CallAudioState.ROUTE_WIRED_OR_EARPIECE
+                else android.telecom.CallAudioState.ROUTE_SPEAKER,
+            )
         }
     }
 }

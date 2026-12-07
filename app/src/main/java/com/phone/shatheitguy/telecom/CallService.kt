@@ -9,7 +9,6 @@ import android.telecom.CallAudioState
 import android.telecom.InCallService
 import com.phone.shatheitguy.CallActivity
 import com.phone.shatheitguy.ui.AppPrefs
-import com.phone.shatheitguy.ui.CallIsland
 
 /**
  * Telecom binds this while there are calls, because we're the default Phone app.
@@ -24,22 +23,16 @@ class CallService : InCallService() {
         Calls.service = this
         Calls.onChange = { refresh() }
         CallNotifier.channels(this)
-        // Unlocking (or locking) changes whether the island can show the call.
-        val f = android.content.IntentFilter().apply {
-            addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_OFF)
-        }
-        androidx.core.content.ContextCompat.registerReceiver(this, screenRx, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
-    }
-
-    private val screenRx = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: android.content.Context, i: Intent) { if (Calls.inCall()) refresh() }
     }
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         Calls.add(this, call)
         val ringing = call.stateOf() == Call.STATE_RINGING
-        if (!ringing || showFullScreen()) {
+        // Like iPhone: while you're using the phone a call is only a banner; locked, it fills the screen.
+        // Never both: when the screen takes over, the notification stays quiet.
+        Calls.ringingFullScreen = ringing && showFullScreen()
+        if (!ringing || Calls.ringingFullScreen) {
             runCatching { startActivity(CallActivity.intent(this)) }
         }
         refresh()
@@ -59,8 +52,6 @@ class CallService : InCallService() {
 
     override fun onDestroy() {
         Calls.onChange = null
-        runCatching { unregisterReceiver(screenRx) }
-        CallIsland.update(this)
         if (Calls.service === this) Calls.service = null
         releaseProximity()
         CallNotifier.cancel(this)
@@ -70,14 +61,13 @@ class CallService : InCallService() {
 
     /** Incoming calls take over the screen unless you chose banners and you're using the phone. */
     private fun showFullScreen(): Boolean {
-        if (AppPrefs.get(this).int(PrefIncomingStyle, 0) == 0) return true
+        if (AppPrefs.get(this).int(PrefIncomingStyle, 1) == 0) return true
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         val on = getSystemService(PowerManager::class.java)?.isInteractive == true
         return locked || !on
     }
 
     private fun refresh() {
-        CallIsland.update(this)
         CallNotifier.update(this)
         updateProximity()
     }
@@ -111,7 +101,8 @@ class CallService : InCallService() {
     fun bluetooth(device: BluetoothDevice) = requestBluetoothAudio(device)
 
     companion object {
-        const val PrefIncomingStyle = "incomingStyle"
+        /** 0 Full Screen, 1 Banner (the default, like iOS). */
+        const val PrefIncomingStyle = "incomingStyleV2"
     }
 }
 

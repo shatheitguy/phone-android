@@ -172,7 +172,7 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
 }
 
 @Composable
-internal fun RecentRow(g: RecentGroup, multiSim: Boolean) {
+internal fun RecentRow(g: RecentGroup, multiSim: Boolean, modifier: Modifier = Modifier, select: Boolean? = null, onSelect: () -> Unit = {}) {
     val app = LocalApp.current
     val store = LocalStore.current
     val ctx = LocalContext.current
@@ -193,8 +193,17 @@ internal fun RecentRow(g: RecentGroup, multiSim: Boolean) {
         if (multiSim) Dialer.lineLabel(ctx, e.account)?.let { add(it) }
     }.joinToString(" · ")
     Box {
-        Column(Modifier.fillMaxWidth().combinedTap({ if (e.number.isNotBlank()) Dialer.call(ctx, e.number) }, { menu = true })) {
+        Column(
+            modifier.fillMaxWidth().combinedTap(
+                { if (select != null) onSelect() else if (e.number.isNotBlank()) Dialer.call(ctx, e.number) },
+                if (select != null) null else ({ menu = true }),
+            ),
+        ) {
             Row(Modifier.fillMaxWidth().height(62.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (select != null) {
+                    SelectCircle(select)
+                    Spacer(Modifier.width(12.dp))
+                }
                 Box(Modifier.width(18.dp)) {
                     if (e.outgoing) Icon(PhoneIcons.Outgoing, null, tint = c.secondary, modifier = Modifier.size(14.dp))
                 }
@@ -208,8 +217,10 @@ internal fun RecentRow(g: RecentGroup, multiSim: Boolean) {
                     Text(if (e.blocked) "blocked" else sub, fontSize = 14.sp, color = c.secondary, maxLines = 1)
                 }
                 Text(Fmt.recent(e.date), fontSize = 15.sp, color = c.secondary)
-                Spacer(Modifier.width(8.dp))
-                Icon(IosIcons.Info, null, tint = systemAccent(), modifier = Modifier.size(24.dp).tap { app.push(Route.CallInfo(g)) })
+                if (select == null) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(IosIcons.Info, null, tint = systemAccent(), modifier = Modifier.size(24.dp).tap { app.push(Route.CallInfo(g)) })
+                }
             }
             Divider(86.dp)
         }
