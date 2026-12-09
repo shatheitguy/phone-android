@@ -150,7 +150,7 @@ private fun Header(name: String, status: String, photo: String?, showAvatar: Boo
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                name, color = White, fontSize = 32.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center,
+                name, color = White, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
             if (onInfo != null) {
@@ -274,7 +274,7 @@ private fun LockedIncoming(call: Call, line: String?, onMessage: () -> Unit, onR
                 )
             }
             Text(
-                bigText, color = White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                bigText, color = White, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
